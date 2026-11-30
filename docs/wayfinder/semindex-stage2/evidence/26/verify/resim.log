@@ -1,0 +1,5 @@
+repo root used: /home/lab_shared/wt/semindex-ev25 port file: /home/lab_shared/wt/semindex-ev25/docs/wayfinder/semindex-stage2/evidence/22/port.py
+gate F 36150.829 const6 37035.920 (8s)
+M_v2_full rows 800 old 800 differing 0 mean 32694.582 (27s) maxdiff {}
+M_v2_stat rows 800 old 800 differing 0 mean 33498.250 (12s) maxdiff {}
+M_v2_logs rows 800 old 800 differing 0 mean 35621.670 (11s) maxdiff {}
