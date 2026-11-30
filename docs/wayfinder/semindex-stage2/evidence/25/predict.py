@@ -25,7 +25,7 @@
 
 WHAT IS PREDICTED
   For each of the seven stages (the 3.695, 6.0 and 10.043 s arms, T37r, the pinned F,
-  M and L) on seeds 121 to 160, p 0.2, w0, the s6 outage shape: the delay and the
+  M = M_v2_full and L = L_v2, the two deciders evidence/26 retrained) on seeds 121 to 160, p 0.2, w0, the s6 outage shape: the delay and the
   whole-window polls per run, each with its +-6 % band, and for T37r, F, M and L the gain
   against the three-arm log-log frontier with its 95 % seed-bootstrap interval, half
   width and the seen / not seen / reversed counts over the 40 replicate streams, plus the
@@ -52,9 +52,10 @@ THE GATES, before any held-out number is printed
   0. code: the two `src/semindex` trees byte-equal; the five files the engine copy in
      heldout.py rests on at the scoring's digests.
   1. M's pins exactly as ./mdecider.py checks them at a node's start (`_check_pins` on
-     ../24/coef_a.npy), run before anything else from evidence/ is imported, because that
-     check refuses any loaded module it does not know; and coef_a.npy's arrays as
-     m24.load_coef reads them equal M.from_file's.
+     ../26/m_r1_full_128.npz), run before anything else from evidence/ is imported, because
+     that check refuses any loaded module it does not know.  The s12m stage below runs
+     the node's own class, `mdecider.m_v2_decider.Mv2Decider`, on the weights
+     `mdecider.load` returns.
   2. the generator: evidence/20's own `gate_generator` (outage events and record schedule
      against the stored *.experiment.json of seeds 1 to 20), and evidence/21's
      `experiment_of`, which the run dicts use, equal to evidence/20's on those seeds.
@@ -68,9 +69,9 @@ THE GATES, before any held-out number is printed
      This is the only exact check T37r has: no scoring ever ran T37r on the pair streams.
   5. the scoring's rows, through the very path the held-out stages take (JSON-decoded run
      dict, guard-free engine, `heldout.one_run`): seeds 1, 2 x streams 0, 1 against
-     ../23/eval_dry.csv (arms, F) and ../24/eval24_dry.csv (M); seeds 81 to 100 x 40
-     streams against ../23/eval.csv and ../24/eval24.csv, every simulated column as the
-     string the scoring wrote.  The second half reads seeds 81 to 100, which are above
+     ../23/eval_dry.csv (arms, F) and v2_rows.csv (M); seeds 81 to 100 x 40 streams
+     against ../23/eval.csv (arms, F) and v2_rows.csv (M, which holds evidence/26's own
+     rows), every simulated column as the string the scoring wrote.  The second half reads seeds 81 to 100, which are above
      the "seeds 1 to 20" the gates were asked for; it is the only exact check of the
      generated-schedule, borrowed-clock run dict the held-out seeds use, because seeds
      1 to 20 are built from logged runs.  `MemberF(F)` is held to the F rows as well,
@@ -81,7 +82,7 @@ WHAT THIS CANNOT SHOW
   Every number is simulated.  The held-out run dicts carry the scheduled outage instants
   and record stamps and a borrowed clock, whose costs evidence/20 measured and did not
   correct for (../20/predict.txt).  L's rows come from the GPU machine (lpredict.py); this
-  script holds them to the scoring's L rows on 24 runs and to the input file's digest, and
+  script holds them to L_v2's rows of v2_rows.csv on 24 runs and to the input file's digest, and
   cannot otherwise see how they were computed.
 """
 import glob
@@ -97,14 +98,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EVID = os.path.dirname(HERE)
 WT = os.path.normpath(os.path.join(HERE, *[os.pardir] * 5))
 DECIDER_SRC = "/home/lab_shared/wt/semindex-decider/src"
-COEF = os.path.join(EVID, "24", "coef_a.npy")
-COEF_SHA = "bbf5a5c7abf1c6fa476c728b3855ecdcab601c580452a2101cf4203e560b8ebf"
-L_MODEL_SHA = "6a39ca005019699bef789b6811abd006da7f9445708894ea444d9e8690441cc1"
+MODEL = os.path.join(EVID, "26", "m_r1_full_128.npz")
+MODEL_SHA = "2f9323ae997b46ecb4d2585eedc7f56f810ab345f5827db991d68b6e18df683d"
+L_MODEL_SHA = "5c1481bae4dc32e4c03076b53479837b8b4ca447f8ce8312befd73e1cda54c9f"
+L_NAME = "L_v2"                                # L's row name in v2_rows.csv
+V2_ROWS = os.path.join(HERE, "v2_rows.csv")     # M's and L's scoring rows, see v2_rows.py
 RUNS_PATH = os.path.join(HERE, "predict_runs.json")
 ROWS_PATH = os.path.join(HERE, "predict_rows.csv")
 
-DRY_SEEDS, DRY_REPS = (1, 2), (0, 1)          # ../23/eval_dry.csv, ../24/eval24_dry.csv
-SEL_SEEDS = tuple(range(81, 101))             # ../23/eval.csv, ../24/eval24.csv
+DRY_SEEDS, DRY_REPS = (1, 2), (0, 1)          # ../23/eval_dry.csv, v2_rows.csv
+SEL_SEEDS = tuple(range(81, 101))             # ../23/eval.csv, v2_rows.csv
 BRIDGE_SEEDS = tuple(range(1, 21))            # evidence/20's gate 1
 BOOT_N = 2000
 BOOT_SEED = 20261128                          # the date this script was written
@@ -117,21 +120,21 @@ STAGES = (("s12b3p695", "arm", 3.695, "const3.695"),
           ("s12b10p043", "arm", 10.043, "const10.043"),
           ("s12t37r", "member", "T37r", None),
           ("s12f", "F", None, "F"),
-          ("s12m", "M", None, "a"))
+          ("s12m", "M", None, "M_v2_full"))
 L_STAGE = "s12l"
 ARM_STAGES = ("s12b3p695", "s12b6p0", "s12b10p043")
 RULE_STAGES = ("s12t37r", "s12f", "s12m", L_STAGE)
 # The bridge's rows of bound_cells.csv, as evidence/20's GATE_RULE.
 BRIDGE_ROW = {"s12b3p695": "fix3.695", "s12b6p0": "fix6.0", "s12b10p043": "fix10.043",
               "s12t37r": "T37r"}
-CPU_CODE = ("25/predict.py", "25/heldout.py", "24/eval24.py", "24/m24.py",
-            "24/features.py", "24/charges.py", "22/port.py", "22/label.py", "22/score.py",
-            "13/replay.py")
+CPU_CODE = ("25/predict.py", "25/heldout.py", "25/mdecider.py", "26/m_v2_decider.py",
+            "26/feat_v2.py", "22/observe.py", "24/eval24.py", "24/m24.py", "24/features.py",
+            "24/charges.py", "22/port.py", "22/label.py", "22/score.py", "13/replay.py")
 
 WORKERS = 3
 RUNS = {}          # seed -> run dict; filled before every pool so the fork carries it
-COEFS = None       # (w_blocks, mu, sigma) of coef_a.npy, likewise
-HO = E24 = P20 = None
+WEIGHTS = None     # M_v2_full's weight dict (mdecider.load), likewise
+HO = E24 = P20 = MD = None
 
 
 def say(text=""):
@@ -170,24 +173,25 @@ def gate_src():
 
 
 def gate_m_pins():
-    """mdecider's own pin check, in a process where nothing else of evidence/ is loaded."""
+    """mdecider's own pin check and load, in a process where nothing else of evidence/ is loaded."""
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
-    import mdecider as MD
+    import mdecider
     try:
-        MD._check_pins(COEF)
+        weights = mdecider.load(MODEL)
     except RuntimeError as exc:
         stop("gate 1: %s" % exc)
-    say("Gate 1, M's pins: mdecider._check_pins(%s) passed, %d pinned files including "
-        "coef_a.npy %s" % (os.path.relpath(COEF, EVID), len(MD.PINS), MD.PINS["24/coef_a.npy"]))
-    if MD.PINS["24/coef_a.npy"] != COEF_SHA:
-        stop("gate 1: mdecider pins coef_a.npy at %s, not %s"
-             % (MD.PINS["24/coef_a.npy"], COEF_SHA))
-    return MD
+    say("Gate 1, M's pins: mdecider.load(%s) passed its pin check, %d pinned files including "
+        "the weights %s" % (os.path.relpath(MODEL, EVID), len(mdecider.PINS),
+                            mdecider.PINS[mdecider.MODEL_REL]))
+    if mdecider.PINS[mdecider.MODEL_REL] != MODEL_SHA:
+        stop("gate 1: mdecider pins the weights at %s, not %s"
+             % (mdecider.PINS[mdecider.MODEL_REL], MODEL_SHA))
+    return mdecider, weights
 
 
 # ---------------------------------------------------------------------------
-# Deciders and jobs (run in the pool; read RUNS and COEFS)
+# Deciders and jobs (run in the pool; read RUNS and WEIGHTS)
 # ---------------------------------------------------------------------------
 def t37r_choices():
     """The union choice set plus 7.39 s, which T37r reaches and F does not."""
@@ -203,7 +207,7 @@ def make(kind, what):
     if kind == "member":
         return HO.MemberF(HO.T37R_MEM if what == "T37r" else HO.PORT.F_MEM)
     if kind == "M":
-        return E24.m24.M(*COEFS)
+        return MD.m_v2_decider.Mv2Decider(WEIGHTS)
     raise ValueError(kind)
 
 
@@ -223,9 +227,13 @@ def job(arg):
     for rep in reps:
         inner = make(kind, what)
         where = "%s seed %d stream %d" % (name, seed, rep)
-        wrapper = E24.FirstCallEmpty(inner, where, E24.keeps_memory(inner))
+        # eval24.keeps_memory knows only the old linear M and F, so M_v2_full is named here:
+        # without it, a later M class that lost its `mem` would skip the first-call check
+        # instead of failing it.
+        keeps = kind == "M" or E24.keeps_memory(inner)
+        wrapper = E24.FirstCallEmpty(inner, where, keeps)
         row = HO.one_run(name, run, rep, wrapper, inner, 1)
-        row["model_sha"] = COEF_SHA if kind == "M" else "none"
+        row["model_sha"] = MODEL_SHA if kind == "M" else "none"
         rows.append(row)
     return rows
 
@@ -249,7 +257,7 @@ def bridge_job(arg):
 
 
 def pool_map(fn, args):
-    """Fork after RUNS and COEFS are filled, so every worker inherits them."""
+    """Fork after RUNS and WEIGHTS are filled, so every worker inherits them."""
     with mp.get_context("fork").Pool(WORKERS) as pool:
         return pool.map(fn, args, chunksize=1)
 
@@ -384,10 +392,11 @@ def compare(mine, ref, ref_name, where):
 def gate_rows():
     """Gate 5; returns the rows of seeds 81 to 100 for the self-test."""
     E23 = os.path.join(EVID, "23")
+    v2 = HO.read_csv(V2_ROWS)
     refs = {"dry": (HO.read_csv(os.path.join(E23, "eval_dry.csv")),
-                    HO.read_csv(os.path.join(EVID, "24", "eval24_dry.csv"))),
+                    [r for r in v2 if int(r["seed"]) in DRY_SEEDS]),
             "sel": (HO.read_csv(os.path.join(E23, "eval.csv")),
-                    HO.read_csv(os.path.join(EVID, "24", "eval24.csv")))}
+                    [r for r in v2 if int(r["seed"]) in SEL_SEEDS])}
     gate_stages = [(n, k, w) for n, k, w, _r in STAGES if k != "member"]
     gate_stages.append(("s12f-member", "member", "F"))
     ref_name = {n: r for n, _k, _w, r in STAGES}
@@ -406,8 +415,8 @@ def gate_rows():
                 stop("gate 5: " + diff)
             say("  %-3s seeds %3d to %3d x %2d streams  %-11s %4d rows equal to %s %s"
                 % (label, seeds[0], seeds[-1], len(reps), name, len(rows[name]),
-                   ("../24/eval24" if name == "s12m" else "../23/eval")
-                   + ("_dry.csv" if label == "dry" else ".csv"), ref_name[name]))
+                   ("v2_rows.csv" if name == "s12m" else "../23/eval"
+                    + ("_dry.csv" if label == "dry" else ".csv")), ref_name[name]))
         out[label] = rows
     printed = {}
     with open(os.path.join(EVID, "24", "eval24.txt"), encoding="utf-8") as fh:
@@ -415,13 +424,20 @@ def gate_rows():
             parts = line.split()
             if len(parts) > 2 and parts[1].startswith("runs=") and "mean_score=" in line:
                 printed[parts[0]] = line.split("mean_score=")[1].split()[0]
-    say("  mean score over seeds 81 to 100 x 40 streams, against eval24.txt's printed line:")
+    # M_v2_full's mean as evidence/26's re-simulation printed it ("M_v2_full rows 800 ...
+    # mean 32694.582"); eval24.txt never scored it.
+    with open(os.path.join(EVID, "26", "verify", "resim.log"), encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("M_v2_full rows 800 "):
+                printed["M_v2_full"] = line.split(" mean ")[1].split()[0]
+    say("  mean score over seeds 81 to 100 x 40 streams, against the printed line "
+        "(eval24.txt; ../26/verify/resim.log for M_v2_full):")
     for name, _k, _w in gate_stages:
         v = sum(r["score_ms"] for r in out["sel"][name]) / len(out["sel"][name])
-        say("    %-11s %9.3f  (eval24.txt %s %s)" % (name, v, ref_name[name],
-                                                   printed[ref_name[name]]))
+        say("    %-11s %9.3f  (printed %s %s)" % (name, v, ref_name[name],
+                                                printed[ref_name[name]]))
         if "%.3f" % v != printed[ref_name[name]]:
-            stop("gate 5: mean score of %s differs from eval24.txt" % name)
+            stop("gate 5: mean score of %s differs from its printed line" % name)
     return out["sel"]
 
 
@@ -618,15 +634,15 @@ def against_ev20(med):
 def l_check_list():
     """The 24 L runs the GPU side must reproduce first, with the scoring's own strings."""
     out = []
-    for path, seeds, reps in ((os.path.join(EVID, "23", "eval_dry.csv"), DRY_SEEDS, DRY_REPS),
-                              (os.path.join(EVID, "23", "eval.csv"), SEL_SEEDS, (0,))):
-        by = {(int(r["seed"]), int(r["stream"])): r for r in HO.read_csv(path)
-              if r["decider"] == "b"}
+    by = {(int(r["seed"]), int(r["stream"])): r for r in HO.read_csv(V2_ROWS)
+          if r["decider"] == L_NAME}
+    for seeds, reps in ((DRY_SEEDS, DRY_REPS), (SEL_SEEDS, (0,))):
         for s in seeds:
             for rep in reps:
                 r = by[(s, rep)]
                 if r["model_sha"] != L_MODEL_SHA:
-                    stop("the scoring's b row %r carries model %s" % ((s, rep), r["model_sha"]))
+                    stop("v2_rows.csv's %s row %r carries model %s"
+                         % (L_NAME, (s, rep), r["model_sha"]))
                 out.append({"seed": s, "stream": rep,
                             "expect": {c: r[c] for c in HO.SIM_COLUMNS}})
     return out
@@ -648,11 +664,11 @@ def read_l_rows(path, runs_sha, held_seeds):
         if r["input_sha"] != runs_sha:
             stop("L rows: input_sha %s, the input file is %s" % (r["input_sha"], runs_sha))
         if r["model_sha"] != L_MODEL_SHA:
-            stop("L rows: model_sha %s, not candidate b's %s" % (r["model_sha"], L_MODEL_SHA))
+            stop("L rows: model_sha %s, not L_v2's %s" % (r["model_sha"], L_MODEL_SHA))
         if r["script_sha"] != want_code:
             stop("L rows: script_sha %s, the local L code digests to %s"
                  % (r["script_sha"], want_code))
-    check = [r for r in rows if r["decider"] == "b"]
+    check = [r for r in rows if r["decider"] == L_NAME]
     held = [r for r in rows if r["decider"] == L_STAGE]
     expect = {(c["seed"], c["stream"]): c["expect"] for c in l_check_list()}
     got = {(int(r["seed"]), int(r["stream"])): r for r in check}
@@ -661,13 +677,13 @@ def read_l_rows(path, runs_sha, held_seeds):
     for key, want in expect.items():
         for c in HO.SIM_COLUMNS:
             if got[key][c] != want[c]:
-                stop("L rows: check run %r column %s is %r, the scoring wrote %r"
+                stop("L rows: check run %r column %s is %r, v2_rows.csv holds %r"
                      % (key, c, got[key][c], want[c]))
     keys = sorted((int(r["seed"]), int(r["stream"])) for r in held)
     want_keys = sorted((s, rep) for s in held_seeds for rep in range(HO.NREP))
     if keys != want_keys:
         stop("L rows: %d held-out rows, %d expected, or keys differ" % (len(keys), len(want_keys)))
-    say("L rows %s: %d check runs equal to the scoring's b rows in every simulated column, "
+    say("L rows %s: %d check runs equal to v2_rows.csv's L_v2 rows in every simulated column, "
         "%d held-out rows complete; input, model and code digests as expected"
         % (path, len(check), len(held)))
     out = []
@@ -694,7 +710,7 @@ def run_gates():
 
 def main(argv):
     """Gates first in every mode, then the mode's own part."""
-    global HO, E24, P20, RUNS, COEFS, WORKERS
+    global HO, E24, P20, MD, RUNS, WEIGHTS, WORKERS
     modes = [m for m in ("--dry", "--held-out-once", "--report") if m in argv]
     if len(modes) != 1:
         raise SystemExit("give exactly one of --dry, --held-out-once, --report")
@@ -707,7 +723,7 @@ def main(argv):
                 raise SystemExit("refused: %s exists; the held-out prediction runs once" % p)
     say("predict.py %s, workers %d" % (mode, WORKERS))
     gate_src()
-    gate_m_pins()
+    MD, WEIGHTS = gate_m_pins()
     import heldout
     import importlib
     HO = heldout
@@ -718,16 +734,8 @@ def main(argv):
         stop("gate 0: semindex imported from %s" % P20.G.__file__)
     say("  semindex.evalgen imported from %s; %d engine files at the scoring's digests"
         % (P20.G.__file__, HO.check_pins()))
-    W24, MU, SG = E24.m24.load_coef(COEF)
-    M2 = E24.m24.M.from_file(COEF)
-    import numpy as np
-    if not (np.array_equal(W24, M2.w_blocks) and np.array_equal(MU, M2.mu)
-            and np.array_equal(SG, M2.sigma)):
-        stop("gate 1: m24.load_coef and M.from_file read coef_a.npy differently")
-    if HO.sha_of(COEF) != COEF_SHA:
-        stop("gate 1: coef_a.npy sha256 %s" % HO.sha_of(COEF))
-    COEFS = (W24, MU, SG)
-    say("  m24.load_coef (the scoring's) and M.from_file (the node's) read the same arrays.")
+    if HO.sha_of(MODEL) != MODEL_SHA:
+        stop("gate 1: m_r1_full_128.npz sha256 %s" % HO.sha_of(MODEL))
 
     RUNS = run_gates()
     sel_rows = gate_rows()
@@ -751,11 +759,12 @@ def main(argv):
         rows = rows_by_stage([r for v in sel_rows.values() for r in v] + RUNS_T["s12t37r"])
         rows.pop("s12f-member")
         lsel = [dict(r, seed=int(r["seed"]), stream=int(r["stream"]))
-                for r in HO.read_csv(os.path.join(EVID, "23", "eval.csv")) if r["decider"] == "b"]
+                for r in HO.read_csv(V2_ROWS)
+                if r["decider"] == L_NAME and int(r["seed"]) in SEL_SEEDS]
         rows[L_STAGE] = [dict(r, decider=L_STAGE) for r in lsel]
-        tables(rows, SEL_SEEDS, "SELF-TEST of the table code on seeds 81 to 100 (the "
-               "scoring's selection seeds, 20 seeds x 40 streams; L from ../23/eval.csv's "
-               "b rows).  NOT A PREDICTION: these seeds chose the candidates.", "")
+        tables(rows, SEL_SEEDS, "SELF-TEST of the table code on seeds 81 to 100 (20 seeds x "
+               "40 streams; L from v2_rows.csv's L_v2 rows).  NOT A PREDICTION: these seeds "
+               "were already scored, and the models were compared on them.", "")
         return 0
 
     if mode == "--held-out-once":

@@ -14,7 +14,7 @@ pgrep -fa '[m]ininet|[c]efnetd|[c]smgrd'   # must print nothing
 ## 1. The one run checkout, at the docs commit that holds this file
 
 The docs commit sits on top of `c333655`, so its `src` is the merged one, and the decider files
-(`mdecider.py`, `ldecider.py`, `../24/coef_a.npy`, `lrun.sh`) and `main12.sh` itself are the ones
+(`mdecider.py`, `ldecider.py`, `../26/m_r1_full_128.npz`, `lrun.sh`) and `main12.sh` itself are the ones
 that commit records. `DOCS_COMMIT` is the commit that also holds `spec.md` with its predicted
 values filled in.
 
@@ -31,6 +31,9 @@ Nothing is written inside this checkout while the sweep runs, the sweep log incl
 untracked file there makes `main12.sh` refuse the next start.
 
 ## 2. Start the L server and the relay (`main12.sh` never does this itself)
+
+`push` lays the server's ROOT out under `/tmp/ev25-l` on the GPU machine and copies this checkout's
+`src` and `docs` into it; nothing is written outside `/tmp` there.
 
 ```sh
 bash $LDIR/lrun.sh push

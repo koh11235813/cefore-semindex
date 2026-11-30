@@ -8,8 +8,8 @@ answers on the emulator, not a second copy of it built to look the same.
 
 Start-up refuses to run on anything but the exact bytes this step was scored on: code
 digests, then (unless `--stub`) the adapter's two files, the installed library versions,
-and a live reproduction of the repeat check `tune.py` and `latency.py` both ran on seed
-71's k 72 row.  A mismatch anywhere exits non-zero naming the file, the expected digest
+and a live reproduction of the repeat triple `l_v2_triple.txt` archived on seed 71's k 72
+row.  A mismatch anywhere exits non-zero naming the file, the expected digest
 and the actual one, before a single socket is opened.
 
 What this establishes, precisely: the source files named in `CODE_DIGESTS` and
@@ -90,16 +90,29 @@ LOADED_NO_DIGEST = (
      "8daa6322fd68d514800eb348e3e03ff5410c6c1b0e28bbb6dc8a654aa60ddc6d"),
 )
 
-# The two adapter files' digests, read off `eval.txt` and `tune.txt`: the digests the
-# tuning and the scoring recorded for candidate b's kept epoch.  A directory that answers to these two is the file both of those runs read.
-ADAPTER_CONFIG_SHA = "4d76d6c63d6a9a20ba4018f64e11b76743645617211a8aa7f019126f305cd760"
-ADAPTER_MODEL_SHA = "268a3dd4db8b6e8fc5452ba3aa1ce174a7990979026f82fe0e0ce896ecc32514"
+# The two adapter files' digests of L_v2, the retrained gemma-4-E2B adapter: the files
+# evidence/26 scored (`adapter_l_v2/adapter_config.json` there, and the weight file's
+# digest in `inventory_hpc.txt`).  A directory that answers to these two is the adapter
+# whose 800 rows ../26/eval_l_v2.csv holds.
+ADAPTER_CONFIG_SHA = "3ded059247b83f8b608b06421da45e85941673be2b6a3f042c594773817b8cd8"
+ADAPTER_MODEL_SHA = "45be60ca6be4a9cb354003610650842ad1098dda0ff1a1b76087bdcd30fb2bfc"
+EXPECTED_CANDIDATE = "L_v2"
+# The repeat triple of L_v2 on seed 71's k 72 row, measured by `l_v2_triple.py` in a
+# process of its own.  The tuning of L_v2 archived no triple through `tune.txt`, so this
+# file is what start-up holds its live read-out to.  It shows that the read-out repeats
+# across processes; that the adapter is the scored one rests on the two digests above.
+REPEAT_TXT = os.path.join(HERE, "l_v2_triple.txt")
 
-# Named directly, rather than read off `--adapter`'s own directory name: the two digests
-# above already pin candidate b's kept epoch, and deriving the name from a directory that
-# could be renamed would let a renamed `--adapter` silently look up the wrong candidate's
-# archived triple below instead of failing loudly.
-EXPECTED_CANDIDATE = "b"
+
+def archived_triple():
+    """The three logits `l_v2_triple.txt` archived for EXPECTED_CANDIDATE, read off the file."""
+    import json
+    head = "triple %s seed 71 k 72 " % EXPECTED_CANDIDATE
+    with open(REPEAT_TXT, encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith(head):
+                return json.loads(line[len(head):])
+    die("%s holds no line starting %r" % (REPEAT_TXT, head))
 
 VERSIONS = {"torch": "2.15.0+cu132", "transformers": "5.24.0", "peft": "0.22.0"}
 
@@ -181,7 +194,7 @@ def check_loaded_pins():
 
 
 def check_adapter_digests(adapter_dir):
-    """The two adapter files are the bytes the tuning and the scoring both read."""
+    """The two adapter files are the bytes evidence/26 scored L_v2 with (its inventory's digests)."""
     for name, want in (("adapter_config.json", ADAPTER_CONFIG_SHA),
                        ("adapter_model.safetensors", ADAPTER_MODEL_SHA)):
         path = os.path.join(adapter_dir, name)
@@ -239,12 +252,10 @@ def load_real(adapter_dir):
     arm_a, _ = D.pick(first)
     arm_b, _ = D.pick(second)
     D.check_repeat(first, second, arm_a, arm_b, "lserver repeat check")
-    # 2026-11-27: the expected triple is read off `tune.txt` itself, through
-    # `decider.py`'s own `tune_kept()`/`check_triple()` -- the same table and the same
-    # comparator `latency.py`'s own repeat check reads its `TUNED_TRIPLES` from and checks
-    # against -- rather than a hand-typed literal that a re-tune would leave silently
-    # stale here while `tune.txt` itself moved on.
-    want = D.tune_kept()[EXPECTED_CANDIDATE]["triple"]
+    # The expected triple is read off the archive file itself rather than typed here, so
+    # a re-measurement is followed into one file instead of two; the comparator is
+    # `decider.py`'s own `check_triple()`.
+    want = archived_triple()
     # 2026-11-27: `check_triple` raises `decider.Fail` (a traceback) rather than exiting
     # with the single line every other start-up refusal in this file uses; caught here and
     # handed to `die()` so a repeat-check mismatch reads the same way as the rest of them.

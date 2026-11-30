@@ -1,5 +1,13 @@
 # evidence/25 spec: L, M and the formula on the held-out seeds, with the five baselines re-measured
 
+**Superseded in part, 2026-12-01, before any run of seeds 121 to 160 and before the prediction.** M and L are
+now the two deciders evidence/26 retrained (ticket 13): M is `M_v2_full`, an ensemble of five small neural
+nets over 369 features (`../26/m_r1_full_128.npz`), and L is `L_v2`, a LoRA adapter of r 32 on gemma-4-E2B
+(the user, Q142, 2026-11-30). F, T37r, the three fixed arms, the 280 runs, the quantities, the two thresholds
+and the seven pass lines are unchanged. What moved is every line that named the old candidates or a number
+derived from them, and the line references into the scripts the swap edited. The commit that carries this
+paragraph replaces `5906868` as commit (1) of the order below; `5906868` no longer fixes the pass lines.
+
 Written 2026-11-28, before any of the 280 runs below, before any run of seeds 121 to 160 on `c333655`, and
 before the held-out prediction is run. (The emulator runs of `seam.md` 18 were on learning seed 1.) Ticket
 `../../tickets/12-three-way-comparison.md`, its decisions 1 to 10 and the user's rulings of 2026-11-28 on the
@@ -18,9 +26,12 @@ section moves in that commit. (4) The 280 testbed runs start only after (3) is c
 The ticket names three things this step can show ("この一手が示せること"), in this order.
 
 1. **The testbed gain of each of the three decision makers in the main cell, with its interval.** L is
-   gemma-4-E2B tuned on hindsight labels (ticket 10, candidate b), M is the model learned from logged
-   randomised decisions (ticket 11, candidate a, `../24/coef_a.npy`), and the formula side is the pinned F of
-   evidence/20, with T37r beside it as a second baseline (ticket 12, frame item 3).
+   `L_v2`, gemma-4-E2B with a LoRA adapter retrained in ticket 13 (`../26/`), M is `M_v2_full`, the
+   ensemble of five small neural nets retrained in ticket 13 (`../26/m_r1_full_128.npz`), and the formula
+   side is the pinned F of evidence/20, with T37r beside it as a second baseline (ticket 12, frame item 3).
+   Tickets 10 and 11 had chosen candidate b (gemma-4-E2B tuned on hindsight labels) and candidate a (a
+   linear model learned from logged randomised decisions); both were replaced before any held-out run
+   (user, Q142, 2026-11-30).
 2. **The difference between L and M**, on the same inputs, at the same instants, against the same measuring
    stick.
 3. **Whether the replay's score predicted the testbed's.**
@@ -28,6 +39,15 @@ The ticket names three things this step can show ("この一手が示せるこ�
 Each decision maker sends exactly one candidate to the testbed, selected in the replay on seeds taken from 1
 to 100 (ticket, decisions 1 and 2). Seeds 121 to 160 are the measuring stick and have touched no learning,
 labelling, selection or tuning (ticket, frame item 1 and decision 2).
+
+**How the two retrained candidates were chosen, and what seeds 81 to 100 had to do with it.** Within ticket
+13, every model was trained on seeds 1 to 70 and compared on seeds 71 to 80, and that comparison picked
+`M_v2_full` round 1 (31,659.855 ms, the lowest of the M variants) and `L_v2` round 2 epoch 1 (31,827.192 ms)
+(`../26/REPORT.md` section 4). Seeds 81 to 100 were scored afterwards for all four retrained models
+(`../26/README.md`). The decision to send `M_v2_full` and `L_v2` in place of candidates a and b was taken by
+the user after those scores of seeds 81 to 100 were seen, old and new side by side (Q142). So seeds 81 to 100
+had a part in which pair is sent, as they had for a and b in tickets 10 and 11; every number of seeds 81 to 100
+below is a number of the seeds the choice was made on, not a held-out one. Seeds 121 to 160 had no part.
 
 **The five baselines are measured again** (ticket, decision 6). Ticket 07 measured them on `src` version
 `d009cfb`; this step runs on the version that carries the decider seam, and no run has shown that the two
@@ -60,8 +80,8 @@ prediction reads seeds 1 to 20 only). Stage prefix `s12` (ticket, decisions of 2
 | `s12b10p043` | fixed 10.043 s | `--interval-choices 10.043 --choice-jitter 0.1` |
 | `s12t37r` | rule T37r | `--poll-rule '{"i_min_s": 3.695, "factor": 2, "i_max_s": 10.043, "jitter_frac": 0.1, "on_timeout": "reset"}'` (`../20/main10.sh:26`) |
 | `s12f` | the pinned F | `--poll-rule '{"i_min_s": 3.695, "factor": 1.5, "i_max_s": 10.043, "jitter_frac": 0.1, "on_timeout": "reset"}'` (`../20/main10.sh:29`, `../20/spec.md:60`) |
-| `s12m` | M, `../24/coef_a.npy` through `mdecider.py` | `--interval-choices 3.695 6.0 10.043 --choice-jitter 0.1 --choice-redecide --poll-decider` naming `mdecider.py` |
-| `s12l` | L, candidate b, through `ldecider.py`, answered by `lserver.py` on `hpc-debian` over the relay | `--interval-choices 3.695 6.0 10.043 --choice-jitter 0.1 --choice-redecide --poll-decider` naming `ldecider.py` (the choice, jitter and redecide flags are this file's, taken from M's row, since `--poll-decider` requires them and L must be read on M's arms) |
+| `s12m` | M, `M_v2_full`, `../26/m_r1_full_128.npz` through `mdecider.py` | `--interval-choices 3.695 6.0 10.043 --choice-jitter 0.1 --choice-redecide --poll-decider` naming `mdecider.py` |
+| `s12l` | L, `L_v2`, through `ldecider.py`, answered by `lserver.py` on `hpc-debian` over the relay | `--interval-choices 3.695 6.0 10.043 --choice-jitter 0.1 --choice-redecide --poll-decider` naming `ldecider.py` (the choice, jitter and redecide flags are this file's, taken from M's row, since `--poll-decider` requires them and L must be read on M's arms) |
 
 Seeds 121 to 160 for every stage: 7 stages of 40 runs, 280 runs at 160 s each, 280 x 160 s = 44800 s,
 12 h 27 min (ticket, decision 6, line 114).
@@ -77,7 +97,9 @@ Seeds 121 to 160 for every stage: 7 stages of 40 runs, 280 runs at 160 s each, 2
   (user, Q133, 2026-11-28). `arms.py` runs on all 280 (pass line 2). The record directory of each run is
   recorded in `RUN.txt`.
 - **L's server.** `lserver.py` on `hpc-debian`'s GPU, reached from the nodes through the socket on the shared
-  file system and the relay of `seam.md` section 8.4. L's answers are not waited for inside the loop (ticket,
+  file system and the relay of `seam.md` section 8.4. Its ROOT is laid out under `/tmp/ev25-l` on
+  `hpc-debian` by `lrun.sh push`, with read-only links to the venv, the model, the store and the `L_v2`
+  adapter (`seam.md` 19.4). L's answers are not waited for inside the loop (ticket,
   decision 8); an answer that has not arrived is counted (pass line 1). `seam.md` 18.4 states that the launcher
   probes the server through the forward before each run; this file requires `main12.sh` to do so (an
   addition of this file). How the server is started is `main12.sh`'s and `RUN.txt`'s.
@@ -94,11 +116,11 @@ Seeds 121 to 160 for every stage: 7 stages of 40 runs, 280 runs at 160 s each, 2
 **Run exactly once, after this file is committed** (user, Q134, 2026-11-28): 40 replicate streams of 40 single
 runs on seeds 121 to 160 for every stage. One stream is one experiment, the condition the testbed has: one run
 per seed, 40 seeds. Every predicted number is the median over the 40 streams (`predict.py:26-36`). The six
-CPU stages run on this machine (`predict.py --held-out-once`, about 3 min, `PREDICT_RUN.md:63`); L runs on
-`hpc-debian`'s GPU (`lpredict.py --held-out-once --k 4`, about 80 min, `PREDICT_RUN.md:80`); `predict.py
---report` then joins the two and simulates no held-out seed (`PREDICT_RUN.md:99`). `predict.py --held-out-once`
-and `lpredict.py --held-out-once` each refuse to redo already-finished work (`predict.py:705-707`,
-`lpredict.py:15-17`); `predict.py --report` has no such guard of its own, so `PREDICT_RUN.md` runs steps 4, 6
+CPU stages run on this machine (`predict.py --held-out-once`, about 3 min, `PREDICT_RUN.md:65`); L runs on
+`hpc-debian`'s GPU (`lpredict.py --held-out-once --k 4`, about 80 min, `PREDICT_RUN.md:82`); `predict.py
+--report` then joins the two and simulates no held-out seed (`PREDICT_RUN.md:101`). `predict.py --held-out-once`
+and `lpredict.py --held-out-once` each refuse to redo already-finished work (`predict.py:721-723`,
+`lpredict.py:295-296`, `:307-314`); `predict.py --report` has no such guard of its own, so `PREDICT_RUN.md` runs steps 4, 6
 and 7 under `set -C`, which refuses a repeated line before it can truncate `predict.txt`, `lpredict.log` or
 `predict_report.txt` (`PREDICT_RUN.md:3`).
 
@@ -110,15 +132,24 @@ scored on the same draws. evidence/20 predicted with evidence/18's `bound.sim` o
 The two engines are bridged by gate 4 below and compared, as a printed check and not a gate, by the "against
 evidence/20" table of the output.
 
-**The gates, before any held-out number is printed** (`predict.py:51-78`): 0, the two `src/semindex` trees
+**The gates, before any held-out number is printed** (`predict.py:51-79`): 0, the two `src/semindex` trees
 byte-equal and the engine copy's five files at the scoring's digests; 1, M's pins as `mdecider.py` checks them
-at a node's start; 2, the generator against the stored experiments of seeds 1 to 20; 3, the run dicts against
-`label.run_dict` and the held-out substitution against evidence/20's; 4, the bridge: the five baselines on this
-engine but on evidence/18's shared stream reproduce evidence/20's gate 1 to its printed digits; 5, the
-scoring's own rows (`../23/eval_dry.csv`, `../23/eval.csv`, `../24/eval24_dry.csv`, `../24/eval24.csv`) through
-the very path the held-out stages take. A failed gate prints the difference and no prediction. L's rows are
-held to 24 check runs against the scoring's b rows and to the input, model and code digests
-(`predict.py:643-676`).
+at a node's start, and the s12m stage runs the node's own class on the weights `mdecider.load` returns; 2, the
+generator against the stored experiments of seeds 1 to 20; 3, the run dicts against `label.run_dict` and the
+held-out substitution against evidence/20's; 4, the bridge: the five baselines on this engine but on
+evidence/18's shared stream reproduce evidence/20's gate 1 to its printed digits; 5, the scoring's own rows
+(`../23/eval_dry.csv` and `../23/eval.csv` for the arms and F, `v2_rows.csv` for M) through the very path the
+held-out stages take. A failed gate prints the difference and no prediction. L's rows are held to 24 check
+runs against `L_v2`'s rows of `v2_rows.csv` and to the input, model and code digests (`predict.py:659-693`).
+
+**Where the rows M and L are held to come from.** `v2_rows.csv` (written by `v2_rows.py`, commands in
+`v2_rows.txt`) holds the rows of `M_v2_full` and `L_v2` from evidence/26's own harness, never from the scripts
+they check: seeds 81 to 100 x 40 streams are `../26/eval_m_v2_full.csv` and `../26/eval_l_v2.csv` as
+committed, and seeds 1, 2 x streams 0, 1 were run on 2026-12-01 by the same harness (`../26/eval_harness.py`
+for M, `../26/eval_l_v2.py` on the GPU for L). Their `ord_poll` and `ord_resched` are filled from `sends` and
+`reads`, an equality `heldout.one_run` enforces and that every one of the 4,020 counter-carrying rows of
+`../23/eval.csv`, `../23/eval_dry.csv`, `../24/eval24.csv` and `../24/eval24_dry.csv` has. The dry run of 2026-12-01 passed every gate with them
+(`seam.md` 19.2).
 
 **What the held-out seeds cannot supply** is carried over from evidence/20 unchanged: the outage timeline and
 the record schedule are generated from (p, seed, k, workload), t0 and `agent_start` are borrowed from a donor
@@ -150,10 +181,10 @@ except where marked.
   outside the arms gets no gain.
 - **Gain** = 1 - delay(rule) / the line's delay at the rule's own polls per run. Computed for T37r, F, M and L.
 - **M minus L**: the gain of M minus the gain of L, in percentage points, on the same line and the same
-  resamples. **The sign is `predict.py`'s** (`predict.py:527-528`, "M minus L"); a positive value says M's
+  resamples. **The sign is `predict.py`'s** (`predict.py:543-544`, "M minus L"); a positive value says M's
   gain is the larger. Ticket Acceptance 7 names the difference without a sign; this file fixes it to match
   the prediction (an addition of this file).
-- **Interval**: 2000 resamples of seeds 121 to 160 with `default_rng(20261128)` (`predict.py:109-110`). One
+- **Interval**: 2000 resamples of seeds 121 to 160 with `default_rng(20261128)` (`predict.py:112-113`). One
   index matrix of 2000 by 40 positions is drawn once and reused for every quantity, so the printed bounds depend
   on the generator's seed alone. evidence/20 used `default_rng(20261122)`; the seed is new because the
   generator seed is the date the script was written, by evidence/20's own convention (`../20/spec.md:240-241`).
@@ -163,7 +194,7 @@ except where marked.
   not monotone (more polls, less delay) or in which a rule's polls leave the arms yields no value for the
   quantities that need that rule; it is counted and left out of those quantities only. evidence/20 dropped such
   a resample jointly from every rule. The per-quantity form is used so that M's interval is the same whether
-  L's rows are present or not (`predict.py:519-523`); evidence/20 dropped 0 of 80000 resamples, where the two
+  L's rows are present or not (`predict.py:535-539`); evidence/20 dropped 0 of 80000 resamples, where the two
   forms are one (`../20/spec.md:208-209`). The count dropped is printed per quantity.
 - **Half width**: half the distance between the two ends of the 95 % percentile interval. In the prediction
   each end and the half width are medians over the streams taken separately, and the predicted word is read
@@ -199,6 +230,14 @@ and the M minus L interval may be wider than Hd. The prediction prints its own h
 measured 3.80, and the single-gain ones 5.01 and 3.92 against 5.37 and 4.33 (`../20/README.md:102`), so the
 replay's half widths are a guide to within that range and not a measurement.
 
+**M minus L is close to settled before the runs, and the reason is how L was trained.** `L_v2` was trained
+with `M_v2_full`'s answers as the teacher on about half of its rows (21,472 of 45,156 in round 1, 10,353 of
+15,676 in round 2, `../26/README.md`). On seeds 81 to 100 the two gains were +19.31 % and +19.32 %, the
+difference +0.36 points with an interval of -3.93 .. +4.44 and 38 of 40 streams "not seen" (`predict.py --dry`,
+`seam.md` 19.2). So pass line 4 is expected to read "not seen". That reading says the distillation carried
+M's choices into L; it does not say that a tuned language model and a small neural net trained apart would
+land at the same gain, which this step does not test.
+
 ## Pass lines
 
 The ticket's nine Acceptance items, and where each is read here, so that a cross reference between the frozen
@@ -207,7 +246,7 @@ files lands on the right line:
 | ticket 12 Acceptance | where |
 |---|---|
 | 1 (the seam and the inference placement answered before any run) | answered before this file: `seam.md` (sections 2 to 11, and 18 for what the emulator runs changed) and ticket decisions 4 to 10; not a pass line here |
-| 2 (every candidate scored in the replay, selection on seeds 1 to 100 only) | answered before this file: the result sections of tickets 10 and 11 (`../23/`, `../24/`); its seed half is read again in pass line 6 |
+| 2 (every candidate scored in the replay, selection on seeds 1 to 100 only) | answered before this file: the result sections of tickets 10, 11 and 13 (`../23/`, `../24/`, `../26/`); its seed half is read again in pass line 6 |
 | 3 (the run's shape written in `spec.md` before the runs) | "Runs" above; the 280-run count replaces the ticket's "2 stages, 80 runs" (ticket, decision 6) |
 | 4 (every run valid) | 1 |
 | 5 (logged intervals are the decider's values, 3.695, 6.0, 10.043 only) | 2 |
@@ -375,16 +414,19 @@ Shown by tracing the scripts of tickets 09, 10 and 11, as the ticket asks:
   call it; the narrower per-script ranges and the outputs that show the gate refusing are those the results of
   ticket 10 (`../../tickets/10-llm-system-one.md:200`: tuning 1 to 70, 71 to 80, selection 81 to 100) and ticket
   11 (`../../tickets/11-ml-from-logs.md:130`: learning seeds up to 80, `port.check_seeds` above 100) already
-  record, and ticket 09's results record seeds 1 to 100 only (`../../tickets/09-replay-labels.md:126`). This
-  line lists those places and does not run them again.
+  record, and ticket 09's results record seeds 1 to 100 only (`../../tickets/09-replay-labels.md:126`). For
+  ticket 13, `../26/eval_harness.py`'s `check_allowed_seeds` refuses 121 to 160 and every seed above 100 on top
+  of `port.check_seeds`, training read seeds 1 to 70, validation 71 to 80, and the normalisation statistics the
+  training rows only; no data file of `../26/` holds a seed of 81 to 100 or 121 to 160
+  (`../../tickets/13-retrain-v2.md`, Acceptance 3). This line lists those places and does not run them again.
 - **The single armed door.** `heldout.HeldOutEngine` is the only door past `port.Engine`'s seed guard
   (`../22/port.py:169`), and it opens only after `heldout.arm_held_out()` has run in the same process
   (`heldout.py:92-124`). It is not the first use of these seeds in a replay: ticket 07's prediction
   (`../20/predict.py`) simulated the five baselines on them outside `check_seeds` (ticket 12, line 163), and
   that use was baselines only. `arm_held_out` is called in
-  `predict.py --held-out-once` (`predict.py:762`) and in `lpredict.py --held-out-once`, parent and workers
+  `predict.py --held-out-once` (`predict.py:771`) and in `lpredict.py --held-out-once`, parent and workers
   (`lpredict.py:155-156`, `:323`), and nowhere else; `predict.py`'s mutation checks show `port.Engine` refusing seed 121
-  and the door refusing seed 121 unarmed and seed 101 (`predict.py:457-464`). The delivered form of this line
+  and the door refusing seed 121 unarmed and seed 101 (`predict.py:473-480`). The delivered form of this line
   is a listing of every call of `arm_held_out`, every construction of `HeldOutEngine` and every construction
   of evidence/18's unguarded base engine (`B.Engine`, `bound.sim`) under `evidence/`, taken at the commit the
   prediction ran from (an addition of this file). A listing by name cannot detect a held-out seed reaching an
@@ -433,9 +475,12 @@ values sit in the same table as the old version's (ticket, decision 6):
   counts and the 1 % note are the only measure of what latency did on the testbed.
 - **What the borrowed exogenous half costs on seeds 121 to 160.** It was measured on seeds 1 to 20 only
   (`../20/spec.md:153-185`).
-- **The selection bias of the candidates is corrected only for the one candidate each.** M's a and b, and L's
-  candidates, were compared and chosen on seeds 81 to 100 (`../../tickets/11-ml-from-logs.md:153`); this step
-  reads the chosen one on new seeds and says nothing about the ones not sent.
+- **The selection bias of the candidates is corrected only for the one candidate each.** The retrained
+  variants were compared on seeds 71 to 80 within ticket 13, and the swap from a and b to `M_v2_full` and
+  `L_v2` was decided with the scores of seeds 81 to 100 in view (see "Question"); this step reads the two sent
+  on new seeds and says nothing about the ones not sent.
+- **That `L_v2` and `M_v2_full` reached their gains apart.** `L_v2` learned from `M_v2_full`'s answers
+  ("Thresholds", last paragraph).
 - **The rule on the held-out inputs is not enforced by code on the authors.** Since ticket 07 ran, the outage
   timelines, t0, `agent_start` and topology of seeds 121 to 160 sit in the store, readable by anyone
   (`../20/spec.md:376-380`); pass line 6 shows the scripts' gates, not what a person read.
@@ -449,16 +494,17 @@ values sit in the same table as the old version's (ticket, decision 6):
 | 17.3 | which venv the server runs under | a measurement of `hpc-debian`, recorded by `RUN.txt`; not this file's |
 | 17.4 | stage names, run counts, choice set, two preconditions | "Runs" (ticket decision 1); preconditions in pass line 2 |
 | 17.5, 17.6 | ADR 0005; refusal or note for the bound of section 5 item 1 | outside this file; this file takes `c333655` as it stands and adds no precondition of its own |
-| 17.7 | stderr into the agent log; a node's view of `/tmp`; `hpc-debian` | not needed by any line here; the socket is on the shared file system (`seam.md` 18.2 item 7), the server was measured in 18.3 |
+| 17.7 | stderr into the agent log; a node's view of `/tmp`; `hpc-debian` | not needed by any line here; the socket is on the shared file system (`seam.md` 18.2 item 7), the server was measured in 18.3, and again with `L_v2` in 19.3 |
 | 18.1 item 2 | where "the run ended" and "the server did not answer" part | 1.1255 s (pass line 1) |
 | 18.3, last paragraph | what a run with `late` or `clamped_by_wait` does to the comparison | counted and reported, the 1 % note (pass line 1) |
 | 18.4, last paragraph | whether "every pair kept being polled to the end" is needed | not added; listed in "What this step cannot show" |
 
 ## Deliverables (this directory)
 
-Before the prediction: `spec.md`, `predict.py`, `heldout.py`, `lpredict.py`, `PREDICT_RUN.md`, and the seam
+Before the prediction: `spec.md`, `predict.py`, `heldout.py`, `lpredict.py`, `PREDICT_RUN.md`, the seam
 scripts already committed (`mdecider.py`, `ldecider.py`, `lserver.py`, `lrun.sh`, `parity.py`, `arms.py`,
-`fakes.py`).
+`fakes.py`), and the rows and the repeat triple of the two retrained deciders (`v2_rows.py`, `v2_rows.csv`,
+`v2_rows.txt`, `v2_dry_m.csv`, `v2_dry_l.csv`, `l_v2_triple.py`, `l_v2_triple.txt`), and the checks of the swap (`mprobe.py`, `swap_check.txt`).
 After the prediction and before the runs: `predict.txt`, `predict_report.txt`, `predict_runs.json`,
 `predict_rows.csv`, `predict_l.csv`, `lpredict.log`, and the "Predicted values" section below filled in.
 Before the prediction: `main12.sh` and `MAIN12_RUN.md` as well. After the runs: the analysis script, its csv and md output, the `parity.py`

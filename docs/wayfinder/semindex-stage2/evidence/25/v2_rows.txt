@@ -1,0 +1,49 @@
+v2_rows.csv: how it was made (2026-12-01)
+
+1. M_v2_full, seeds 1, 2 x streams 0, 1, on this machine, through ../26/eval_harness.py's
+   evaluate_decider and ../26/m_v2_decider.py (the harness evidence/26 scored with):
+
+     cd <scratch> && env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/home/lab_shared/wt/semindex-ev25/src \
+       /home/lab_shared/cefore-semindex/.venv/bin/python3 -B m_dry.py <scratch>/m_dry.csv
+
+   m_dry.py, in full:
+     | """M_v2_full on seeds 1, 2 x streams 0, 1 through evidence/26's own harness (the check rows' independent path)."""
+     | import sys
+     | EV26 = "/home/lab_shared/wt/semindex-ev25/docs/wayfinder/semindex-stage2/evidence/26"
+     | sys.path.insert(0, EV26)
+     | import eval_harness as EH
+     | from m_v2_decider import make_mv2_factory
+     | print("repo root", EH.REPO_ROOT, "port", EH.PORT.__file__, flush=True)
+     | rows = EH.evaluate_decider("M_v2_full", make_mv2_factory(EV26 + "/m_r1_full_128.npz"), [1, 2], [0, 1], n_workers=1)
+     | EH.write_eval_csv(sys.argv[1], rows)
+     | print("wrote", sys.argv[1], len(rows))
+
+   output:
+     repo root /home/lab_shared/wt/semindex-ev25 port /home/lab_shared/wt/semindex-ev25/docs/wayfinder/semindex-stage2/evidence/22/port.py
+     wrote <scratch>/m_dry.csv 4
+
+2. L_v2, seeds 1, 2 x streams 0, 1, on hpc-debian's GPU (idle by nvidia-smi before the run),
+   through ../26/eval_l_v2.py with the adapter whose two digests lserver.py pins.  The copies of
+   eval_l_v2.py and eval_harness.py on hpc-debian have the sha256 of ../26/'s (15163ee0...,
+   3f19f3e5...).  Run twice; the second run's log is the one below and its csv is byte-equal
+   to the first's (cmp):
+
+     cd ~/Development/semindex-learn && env PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 \
+       STORE=$PWD/store PYTHONPATH=$PWD/repo/src ./.venv/bin/python -B \
+       retrain_v2/eval_l_v2.py --adapter $PWD/retrain_v2/adapters_v2/r2/ep1 --name L_v2 \
+       --seeds 1,2 --streams 0,1 --workers 2 --out-csv /tmp/ev25-v2verify/l_dry2.csv
+
+   output (the weight-loading progress bars left out):
+     [L_v2] 4 runs in 31.3s (workers=2): score=30766.547 polls=134.750 delay=16712.667 cens=0.0000 ties=0.0647 arms=[0.34, 0.202, 0.458]
+     Saved /tmp/ev25-v2verify/l_dry2.csv
+     /usr/lib/python3.13/multiprocessing/resource_tracker.py:301: UserWarning: resource_tracker: There appear to be 2 leaked semaphore objects to clean up at shutdown: {'/mp-u_8baj6c', '/mp-3z2d82yq'}
+       warnings.warn(
+
+3. The rows, joined:
+
+     cp <scratch>/m_dry.csv v2_dry_m.csv; cp <scratch>/l_dry.csv v2_dry_l.csv
+     python3 -B v2_rows.py v2_dry_m.csv v2_dry_l.csv > v2_rows.csv
+
+   v2_rows.csv: 1608 rows, sha256 7e4954c54af7e5504a21e9c57faa3bc568d9c24fb255ccdf06ad0bb2cf00406e
+   v2_dry_m.csv (m_dry.csv) sha256 0148deb11aa2ec5ae812b1c1d58fc3059da5e4665f372a8b6ca487f9638f9935
+   v2_dry_l.csv (l_dry.csv) sha256 a9286fa429402e8a910f822432639990d26784e7e47a747b3cd88de0bf549a08

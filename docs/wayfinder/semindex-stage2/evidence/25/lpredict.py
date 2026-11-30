@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""L (candidate b) on the prediction's run dicts, on the GPU machine: one row per run.
+"""L_v2 (the retrained gemma-4-E2B adapter) on the prediction's run dicts, on the GPU machine: one row per run.
 
     cd $ROOT && env PYTHONDONTWRITEBYTECODE=1 STORE=$ROOT/store PYTHONPATH=$ROOT/repo/src \
         HF_HUB_OFFLINE=1 ./.venv/bin/python -B \
         repo/docs/wayfinder/semindex-stage2/evidence/25/lpredict.py $ROOT \
         --input IN.json --input-sha SHA --out OUT.csv (--dry | --held-out-once) [--k 4]
 
-    --dry            the check runs only: the 24 runs of candidate b that ../23/eval_dry.csv
-                     and ../23/eval.csv already hold, re-scored from the input file.
+    --dry            the check runs only: the 24 runs of L_v2 that v2_rows.csv already
+                     holds from evidence/26's own harness, re-scored from the input file.
     --held-out-once  the check runs, and only if every one equals the scoring's row, the
                      1600 held-out runs (seeds 121 to 160 x 40 streams).
     --stub           no card: a hash of the prompt in place of the model (lserver.py's
@@ -17,7 +17,7 @@
     accident.
 
 WHY THIS FILE AND NOT ../23/eval.py
-  L must be scored exactly as the candidate was: ../23/eval.py's reference read-out (one
+  L_v2 must be read out exactly as ../23/eval.py reads a candidate: its reference read-out (one
   process alone on the card, then exits), K workers that each re-read the same 64 label
   rows and are compared bit for bit (`torch.equal`) against it before any of them
   scores, `decider.L` built fresh per run under the first-call memory assertion.  But
@@ -34,8 +34,8 @@ WHY THIS FILE AND NOT ../23/eval.py
 
 WHAT IT DOES NOT SHOW
   Anything about the read-out on this run beyond what the gates say: the 64-row
-  bit-identity gate per worker, the repeat row against tune.txt's triple, and the 24
-  check runs against the scoring's own b rows.  predict.py --report re-checks the check
+  bit-identity gate per worker, the repeat row against l_v2_triple.txt's triple, and the 24
+  check runs against L_v2's rows in v2_rows.csv.  predict.py --report re-checks the check
   runs, the input digest, the model digest and the code digest from this file's output.
 """
 import os
@@ -54,8 +54,8 @@ EV23 = os.path.join(EVID, "23")
 EVAL_PY = os.path.join(EV23, "eval.py")
 EVAL_SHA = "629c4f0986ec25bb67268ada17c5636e0ee157d91acbf97ad9810fb4ca3a4582"
 BANNER = "# the child modes, before the parent's own report starts"
-L_MODEL_SHA = "6a39ca005019699bef789b6811abd006da7f9445708894ea444d9e8690441cc1"
-NAME_CHECK = "b"           # the scoring's row name for candidate b
+L_MODEL_SHA = "5c1481bae4dc32e4c03076b53479837b8b4ca447f8ce8312befd73e1cda54c9f"
+NAME_CHECK = "L_v2"        # the row name of L_v2 in v2_rows.csv
 NAME_HELD = "s12l"         # the testbed stage's name
 
 with open(EVAL_PY, "rb") as _fh:
@@ -93,9 +93,9 @@ def eval_definitions():
 
 
 NS = eval_definitions()
-ADAPTER = os.path.join(NS["ADAPTERS"], "b")
-# The reference child reads out every model decider the namespace names; here that is b.
-NS["MODEL_DECIDERS"] = (("b", ADAPTER),)
+ADAPTER = os.path.join(NS["ADAPTERS"], NAME_CHECK)
+# The reference child reads out every model decider the namespace names; here that is L_v2.
+NS["MODEL_DECIDERS"] = ((NAME_CHECK, ADAPTER),)
 
 ARGV = sys.argv[1:]
 
@@ -333,7 +333,7 @@ def main():
         rows = [NS["one_run"](NAME_CHECK, s, rep, lambda: D.L(LS.stub_read_three), 1)
                 for s, rep in check_runs]
         bad = compare_checks(rows, checks)
-        say("STUB: %d check rows simulated; %d columns differ from the scoring's b rows, "
+        say("STUB: %d check rows simulated; %d columns differ from v2_rows.csv's L_v2 rows, "
             "as a stub must (its logits are a hash)" % (len(rows), len(bad)))
         HO.write_rows(out, rows, code_sha, INPUT_SHA)
         say("wrote %s" % out)
@@ -346,11 +346,11 @@ def main():
     LS.check_adapter_digests(ADAPTER)
     STATE["model_sha"] = NS["model_sha"](ADAPTER)
     if STATE["model_sha"] != L_MODEL_SHA:
-        raise SystemExit("lpredict: adapter digest %s, not candidate b's" % STATE["model_sha"])
+        raise SystemExit("lpredict: adapter digest %s, not L_v2's" % STATE["model_sha"])
     import torch
     free = torch.cuda.mem_get_info()[0] / 2**30
     NS["check_fits"](k, free, "lpredict.py at start")
-    say("card free, %.2f GB; K = %d workers fit; adapter b %s" % (free, k, STATE["model_sha"]))
+    say("card free, %.2f GB; K = %d workers fit; adapter L_v2 %s" % (free, k, STATE["model_sha"]))
 
     tmp = out + ".tmp"
     os.makedirs(tmp)
@@ -379,15 +379,15 @@ def main():
         raise SystemExit("FAIL: the reference child exited %d" % rc.returncode)
     with open(os.path.join(tmp, "ref.json"), encoding="utf-8") as fh:
         ref = json.load(fh)
-    per = ref["per"]["b"]
+    per = ref["per"][NAME_CHECK]
     if not D.repeat_lines(NS["stored_reader"](per["first"], per["second"]), repeat_prompt,
-                          lambda text="": say("  " + text), "the repeat check of b"):
+                          lambda text="": say("  " + text), "the repeat check of L_v2"):
         raise SystemExit("FAIL: the repeat check's own mutation did not fire")
-    D.check_triple(per["first"], D.tuned_triples()["b"], "b",
+    D.check_triple(per["first"], LS.archived_triple(), NAME_CHECK,
                    "the reference read-out of seed %d k %d" % (rep_row["seed"], rep_row["k"]))
-    say("  repeat row seed %d k %d: %s, equal to tune.txt's triple for b"
+    say("  repeat row seed %d k %d: %s, equal to l_v2_triple.txt's triple for L_v2"
         % (rep_row["seed"], rep_row["k"], per["first"]))
-    ref_t = torch.load(os.path.join(tmp, "ref_b.pt"))
+    ref_t = torch.load(os.path.join(tmp, "ref_%s.pt" % NAME_CHECK))
 
     say("\nthe check runs")
     rows = phase(NAME_CHECK, check_runs, k, tmp, ref_t, ref["cand_ids"], False)
@@ -395,9 +395,9 @@ def main():
     if bad:
         for line in bad[:10]:
             say("  DIFFERENT " + line)
-        raise SystemExit("FAIL: %d check column(s) differ from the scoring's b rows; no "
+        raise SystemExit("FAIL: %d check column(s) differ from v2_rows.csv's L_v2 rows; no "
                          "held-out run was started" % len(bad))
-    say("  all %d check runs equal the scoring's b rows in every simulated column" % len(rows))
+    say("  all %d check runs equal v2_rows.csv's L_v2 rows in every simulated column" % len(rows))
     if held:
         say("\nthe held-out runs, seeds 121 to 160 x %d streams" % HO.NREP)
         rows += phase(NAME_HELD, held_runs, k, tmp, ref_t, ref["cand_ids"], True)

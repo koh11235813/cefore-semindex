@@ -1667,6 +1667,116 @@ guard for a failure that cannot occur is code that has to be kept true for nothi
 the run; that the interval a late row says was held is the one that ran; and anything about a log and a record
 altered consistently with each other. The first belongs in `spec.md` if the comparison needs it.
 
+## 19. The swap to the two retrained deciders (2026-12-01)
+
+Before any run of seeds 121 to 160, M and L were replaced by the two deciders ticket 13 retrained (the user,
+Q142, 2026-11-30): M is `M_v2_full`, five small neural nets over 369 features averaged
+(`../26/m_r1_full_128.npz`), and L is `L_v2`, a LoRA adapter of r 32 on gemma-4-E2B. Nothing of the seam
+moved: `src` is still `c333655`, and `ldecider.py`, `fakes.py`, `parity.py` and `arms.py` are unchanged. Every
+measurement of section 18 was taken with the old candidates and stays as it was; this section says what was
+measured again with the new ones. The raw outputs of every run below are in `swap_check.txt`.
+
+### 19.1 What changed in the scripts
+
+| file | change |
+|---|---|
+| `mdecider.py` | builds `M_v2_full` from `../26/m_v2_decider.py` and `../26/feat_v2.py`, run from their committed bytes unchanged; `build(node, model, ...)` replaces `build(node, coef, ...)`; 14 pinned files, measured from `sys.modules` after the imports; refuses a process that imported numpy before it, because one BLAS thread is what every compared number used |
+| `lserver.py` | pins `L_v2`'s two adapter digests; holds its start-up read-out to `l_v2_triple.txt` in place of `../23/tune.txt`'s triple for b |
+| `lpredict.py` | `L_v2`'s adapter and model digest; the repeat check against `l_v2_triple.txt`; check runs against `v2_rows.csv` |
+| `predict.py` | the s12m stage runs `mdecider`'s class on `mdecider.load`'s weights; gate 5 and L's 24 check runs read `v2_rows.csv` |
+| `main12.sh` | the M factory's argument is `model`, the path `../26/m_r1_full_128.npz` |
+| `lrun.sh` | the server's ROOT is `/tmp/ev25-l` on `hpc-debian` (19.4) and the adapter is `L_v2` |
+| new: `v2_rows.py`, `v2_rows.csv`, `v2_rows.txt`, `v2_dry_m.csv`, `v2_dry_l.csv` | the rows M and L are held to, from evidence/26's own harness (19.2) |
+| new: `l_v2_triple.py`, `l_v2_triple.txt` | `L_v2`'s repeat triple on seed 71's k 72 row (19.3) |
+| new: `mprobe.py` | `M_v2_full` at the live seam (19.5) |
+
+**Why evidence/26's two files are imported, not copied.** They are hash-equal on both machines and the 800
+rows of `../26/eval_m_v2_full.csv` were reproduced from their bytes (`../26/verify/resim.log`). Both import
+`eval_harness` for two names only, `REPO_ROOT` and `ARMS`. The real `eval_harness` resolves `REPO_ROOT` from a
+fixed list that starts at `/home/lab_shared/wt/semindex-ev25`, so in the sweep's own checkout it would load
+another tree's `features.py`, and it imports the replay's scoring stack on top. `mdecider.py` puts a module
+with just those two names in its place, `REPO_ROOT` set to its own checkout, before the import, and refuses
+to build unless `features.py` was loaded from that checkout.
+
+### 19.2 The dry run, with the final bytes
+
+`PREDICT_RUN.md` steps 0 to 3 on seeds 1 to 100 (no held-out seed):
+
+| check | result |
+|---|---|
+| gates 0, 2, 3 and 4 | passed, as in the old candidates' dry run |
+| gate 1, `mdecider.load`'s pin check | passed, 14 pinned files including the weights `2f9323ae...` |
+| gate 5, `M_v2_full` through `heldout.one_run` against `v2_rows.csv` | 4 dry rows and 800 rows of seeds 81 to 100, every simulated column equal; mean score 32,694.582 ms, the line `../26/verify/resim.log` printed |
+| `L_v2` through `lpredict.py --dry --k 4`, on the ROOT `lrun.sh push` lays out (`/tmp/ev25-l`) | the reference read-out and the 4 workers bit-identical on 64 x 3 logits; the repeat row `[29.625, 28.375, 27.625]` twice, equal to `l_v2_triple.txt`; all 24 check runs equal to `v2_rows.csv` in every simulated column; 2.1 min |
+| `predict.py --dry --check-l-rows` | the 24 rows read back with input, model and code digests as expected |
+| self-test of the table code on seeds 81 to 100 | M +19.31 %, L +19.32 %, M minus L +0.36 points (-3.93 .. +4.44), 38 of 40 streams "not seen" |
+
+**Where the rows M and L are held to come from.** Not from the scripts they check. Seeds 81 to 100 are
+evidence/26's committed csvs; seeds 1, 2 x streams 0, 1 were run on 2026-12-01 through the same harness
+evidence/26 scored with (`v2_rows.txt`). evidence/26's csvs carry no `ord_poll` or `ord_resched`; they are
+filled from `sends` and `reads`, an equality `heldout.one_run` refuses to run without and that every one of the
+4,020 counter-carrying rows of `../23/eval.csv`, `../23/eval_dry.csv`, `../24/eval24.csv` and
+`../24/eval24_dry.csv` has. `v2_rows.py` also checks each
+row's `score_ms` against its `delay_ms` plus the weight times its polls.
+
+### 19.3 The L server, measured again with `L_v2`
+
+The repeat triple was measured by `l_v2_triple.py` in a process of its own, `[29.625, 28.375, 27.625]` on a
+prompt of 496 tokens, two passes equal. The triple evidence/26's `REPORT.md` prints for its latency run,
+`[29.5, 29.125, 28.375]` on 486 tokens, is of a different prompt and is not compared. **The triple shows that
+the read-out repeats across processes; that the adapter is the scored one rests on its two digests** and on the
+24 check runs of 19.2.
+
+The same replay as 18.3, `t25m`'s 151 resolutions from five clients at their recorded instants, from the host
+through the relay, with the server started by hand under `/tmp/ev25-v2dry` on `hpc-debian`:
+
+| quantity | `L_v2` | candidate b (18.3) |
+|---|---|---|
+| cold first pass at start-up | 394.8, 389.0 ms (two starts) | 376.6, 386.7, 373.4 ms |
+| warm pass at start-up | 74.3, 75.2 ms | 69.7, 71.3, 68.7 ms |
+| round trip at the recorded rate: median, p99, largest | 78.4, 552.2, 633.2 ms | 72.3, 488.8, 564.6 ms |
+| the same at four times the rate | 78.9, 526.9, 603.2 ms | 72.6, 498.9, 568.5 ms |
+| the server's own compute time at the recorded rate: median, largest | 76.4, 92.7 ms | 70.4, 80.1 ms |
+| round trips above 0.56 s / above 1.1255 s | 1 / 0 | 1 / 0 |
+
+**Read against section 7.3's number.** Nothing is above 1.1255 s, so the design is not reopened. The largest
+round trip, 633.2 ms, is the start-of-run staircase of 18.3 at a step of about 78 ms; it belongs to a pair's
+first resolution, when the pair holds 6.0 s. The staircase stays bounded on the condition 18.3 gives: eight
+requests at the largest compute time seen, 92.7 ms, is 0.74 s, under the 3.3255 s before a pair's next
+resolution.
+
+**`L_v2` answers the middle arm.** 18.3's remark that L never answers 6.0 s was candidate b's. In the replay
+scoring of seeds 81 to 100 `L_v2` answers 3.695, 6.0 and 10.043 s in shares 0.365, 0.227 and 0.408 with ties at
+0.067, and `M_v2_full` in 0.315, 0.267 and 0.418 with no tie. On `t25m`'s inputs above, `L_v2` answered 48, 23
+and 80 times. These inputs were recorded under the old M, so the shares are not comparable to the scoring's.
+
+### 19.4 Where the server and the prediction's GPU side run on `hpc-debian`
+
+Everything written on `hpc-debian` is under `/tmp`. `lrun.sh push` lays out `/tmp/ev25-l` as the ROOT
+`prefill.py` expects: read-only links to `.venv`, `models`, `ev22` and `store` in
+`~/Development/semindex-learn`, `adapters/L_v2` linked to `retrain_v2/adapters_v2/r2/ep1`, a fresh empty
+`hf-home`, and this checkout's `src` and `docs` copied into `repo`. `push`, `start`, `forward`, `probe` and
+`stop` were run once in that order on 2026-12-01 and each succeeded. `/tmp` there does not survive a reboot;
+`PREDICT_RUN.md` says what that means for its steps.
+
+### 19.5 `M_v2_full` at the live seam
+
+`mprobe.py` feeds the recorded decisions of the 11 recorded runs (all seed 1, recorded under the old deciders
+and the fixed 6.0 s arm) to `mdecider.build`'s decider, in recorded order, one decider per node:
+
+| runs | decisions | joined with the log | features differ, recorded against log | arm differs from the recorded record's | arm differs from the log's |
+|---|---|---|---|---|---|
+| 9 runs without a long deferral | 1,367 | 1,367 | 0 | 0 | 0 |
+| `t25md45` | 189 | 183 | 72 | 0 | 12 |
+| `t25n45` | 188 | 185 | 71 | 0 | 7 |
+
+The decisions whose features differ are exactly the ones `parity.py` excuses as an overlap of two answers of
+one pair, in both runs, as sets: none outside, none missing. The cause is section 18.2's: with answers held
+4.5 s, two answers of one pair overlap, and the log does not say which one was in the history at the moment
+of asking. So the node's class reads the live inputs as the scored decider reads the replay's, wherever
+`parity.py` says the two inputs are one. **Not shown**: how `M_v2_full` behaves on its own trajectory on the
+emulator. Every probed run was driven by another decider.
+
 ## Appendix A: the ADR text, in this repository's format
 
 > # A state-poll interval may come from a decider injected into the agent

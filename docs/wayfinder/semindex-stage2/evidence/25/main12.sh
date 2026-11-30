@@ -1,6 +1,6 @@
 #!/bin/bash
 # The runs of evidence/25's live comparison: three fixed arms, the rule T37r, the pinned
-# formula F, M (evidence/24's linear decider) and L (the tuned model, through the relay),
+# formula F, M (evidence/26's M_v2_full) and L (L_v2, the re-tuned gemma, through the relay),
 # all on the held-out seeds 121 to 160 of the main cell (p 0.2, w0, the s6 outage shape).
 # Seven stages, 40 seeds each, 280 runs. Stage prefix s12: s10 belongs to evidence/20 and
 # evalrun does not compare settings across stages, so a stage name is never reused.
@@ -123,9 +123,9 @@ assert_src_commit() {
 decider_paths_or_die() {
   MDEC_PATH="$DECKW/docs/wayfinder/semindex-stage2/evidence/25/mdecider.py"
   LDEC_PATH="$DECKW/docs/wayfinder/semindex-stage2/evidence/25/ldecider.py"
-  COEF_PATH="$DECKW/docs/wayfinder/semindex-stage2/evidence/24/coef_a.npy"
+  MODEL_PATH="$DECKW/docs/wayfinder/semindex-stage2/evidence/26/m_r1_full_128.npz"
   local f
-  for f in "$MDEC_PATH" "$LDEC_PATH" "$COEF_PATH"; do
+  for f in "$MDEC_PATH" "$LDEC_PATH" "$MODEL_PATH"; do
     if [ ! -f "$f" ]; then
       echo "REFUSING: $f not found. Set up the decider checkout ($DECKW) first." >&2
       exit 1
@@ -197,12 +197,12 @@ stash_stale_record_dir() {
 }
 
 m_decider_json() {
-  # $1: this (stage, seed)'s record_dir. factory is build(node, coef, record_dir=None,
+  # $1: this (stage, seed)'s record_dir. factory is build(node, model, record_dir=None,
   # delay_s=None); delay_s is left out, because M answers synchronously and needs no
   # deferring wrapper (mdecider.py's own docstring).
   local record_dir="$1"
-  printf '{"path": "%s", "sha256": "%s", "factory": "build", "args": {"coef": "%s", "record_dir": "%s"}}' \
-    "$MDEC_PATH" "$MDEC_SHA" "$COEF_PATH" "$record_dir"
+  printf '{"path": "%s", "sha256": "%s", "factory": "build", "args": {"model": "%s", "record_dir": "%s"}}' \
+    "$MDEC_PATH" "$MDEC_SHA" "$MODEL_PATH" "$record_dir"
 }
 
 l_decider_json() {
