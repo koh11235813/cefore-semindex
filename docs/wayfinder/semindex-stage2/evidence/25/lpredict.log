@@ -1,0 +1,49 @@
+lpredict.py held-out, input /tmp/ev25-l/ev25predict/predict_runs.json sha256 b0fb8597b17b6f24fd78dfb29c4039931a0cf5bf7d0231e6b77bad361cce3267
+code digest b14d9eb293b7a3831247c480d573a401da5b0a5a07d098e67a86dcbf37029c78 over 25/lpredict.py, 25/heldout.py, 25/lserver.py, 23/eval.py, 23/decider.py, 23/prefill.py, 22/observe.py, 22/port.py, 22/label.py, 22/score.py, 13/replay.py
+../23/eval.py 629c4f0986ec25bb67268ada17c5636e0ee157d91acbf97ad9810fb4ca3a4582, its definitions loaded without its parent body
+check runs 24, held-out runs 1600
+card free, 46.88 GB; K = 4 workers fit; adapter L_v2 5c1481bae4dc32e4c03076b53479837b8b4ca447f8ce8312befd73e1cda54c9f
+pad token '<pad>' id 0, padding_side left
+  the reference read-out, one process alone on the card
+    candidate ids [2822, 5453, 1440] for [' short', ' mid', ' long'], each one token at this position
+    L_v2     loaded in  5.2 s, 64 rows at 81.7 ms per read-out, repeat row [29.625, 28.375, 27.625] -> ' short'
+    the reference child now exits, before any worker is spawned
+    two passes over one row: [29.625, 28.375, 27.625]
+                        and: [29.625, 28.375, 27.625]
+    bit-identical, both chose ' short' (3.695 s), tie at the maximum: False
+    one logit moved by 1 FIRES: the repeat check of L_v2, mutated: 1 of 3 logits differ, first at 0: 30.625 against 29.625
+  repeat row seed 71 k 72: [29.625, 28.375, 27.625], equal to l_v2_triple.txt's triple for L_v2
+
+the check runs
+  worker 0: 64 x 3 logits bit-identical to the reference
+  worker 1: 64 x 3 logits bit-identical to the reference
+  worker 2: 64 x 3 logits bit-identical to the reference
+  worker 3: 64 x 3 logits bit-identical to the reference
+  worker 0 of L_v2: loaded in 5.5 s, 64 gate rows at 83.2 ms, pid 1762027
+  worker 0 of L_v2: 6 run(s), 934 forward pass(es) at 79.2 ms per read-out
+  worker 1 of L_v2: loaded in 5.6 s, 64 gate rows at 82.6 ms, pid 1762028
+  worker 1 of L_v2: 6 run(s), 932 forward pass(es) at 78.1 ms per read-out
+  worker 2 of L_v2: loaded in 5.7 s, 64 gate rows at 83.6 ms, pid 1762029
+  worker 2 of L_v2: 6 run(s), 960 forward pass(es) at 78.4 ms per read-out
+  worker 3 of L_v2: loaded in 5.5 s, 64 gate rows at 83.0 ms, pid 1762030
+  worker 3 of L_v2: 6 run(s), 942 forward pass(es) at 78.5 ms per read-out
+  L_v2: 24 runs, 3768 forward passes in 77.0 s (48.9 passes/s at K = 4)
+  all 24 check runs equal v2_rows.csv's L_v2 rows in every simulated column
+
+the held-out runs, seeds 121 to 160 x 40 streams
+  worker 0: 64 x 3 logits bit-identical to the reference
+  worker 1: 64 x 3 logits bit-identical to the reference
+  worker 2: 64 x 3 logits bit-identical to the reference
+  worker 3: 64 x 3 logits bit-identical to the reference
+  worker 0 of s12l: loaded in 5.5 s, 64 gate rows at 83.6 ms, pid 1762341
+  worker 0 of s12l: 400 run(s), 62834 forward pass(es) at 83.0 ms per read-out
+  worker 1 of s12l: loaded in 5.4 s, 64 gate rows at 83.4 ms, pid 1762342
+  worker 1 of s12l: 400 run(s), 62863 forward pass(es) at 82.9 ms per read-out
+  worker 2 of s12l: loaded in 5.6 s, 64 gate rows at 83.6 ms, pid 1762343
+  worker 2 of s12l: 400 run(s), 62730 forward pass(es) at 81.6 ms per read-out
+  worker 3 of s12l: loaded in 5.5 s, 64 gate rows at 83.8 ms, pid 1762344
+  worker 3 of s12l: 400 run(s), 62839 forward pass(es) at 82.2 ms per read-out
+  s12l: 1600 runs, 251266 forward passes in 5248.7 s (47.9 passes/s at K = 4)
+
+wrote /tmp/ev25-l/ev25predict/predict_l.csv, 1624 rows, sha256 88081e92112792e2ef6c4c4e83bb0bc3cf3151ea7f68ef594b44b64b58d17df6
+wall clock 89.9 min

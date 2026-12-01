@@ -517,15 +517,44 @@ Filled from the single held-out run in commit (3) of the order above. The six CP
 `predict_report.txt` (step 7), which re-reads the same rows; the placeholder below names `predict.txt` for
 both.
 
+Run once on 2026-12-01: step 4 at 11:14 to 11:17 JST (`predict_runs.json` sha256 b0fb8597…, `predict_rows.csv` sha256 dd64889f…, 9,600 rows), step 6 on the GPU host at 11:51 to 13:21 (89.9 min, 1,600 held-out runs, 251,266 forward passes; `predict_l.csv` sha256 88081e92…, 1,624 rows), step 7 at 13:38 to 13:40 (all gates passed; the 24 L check runs equal `v2_rows.csv`). The six CPU stages' rows and gains below are byte-equal in `predict.txt` and `predict_report.txt`; the tables are copied from `predict_report.txt` unedited.
+
 **Per stage: delay, polls per run, each with its ±6 % band, and the censored share.**
 
-(filled from predict.txt after the single held-out run; nothing above this line moves)
+```
+PREDICTION for seeds 121 to 160, p 0.2, w0, the s6 outage shape, 40 streams of 40 single runs (from predict_rows.csv and predict_l.csv):
+  stage       | delay s median [band] min..max          | polls median [band] min..max              | censored share median min..max
+  s12b3p695   |  13.578 [ 12.763.. 14.392] 13.210..14.013 | 256.45 [241.06..271.84] 256.10..256.88 | 0.000 0.000..0.000
+  s12b6p0     |  19.763 [ 18.577.. 20.949] 19.121..20.856 | 159.53 [149.95..169.10] 159.35..159.80 | 0.000 0.000..0.001
+  s12b10p043  |  29.575 [ 27.801.. 31.350] 28.405..30.946 |  96.00 [ 90.24..101.76]  95.53.. 96.60 | 0.003 0.000..0.010
+  s12t37r     |  18.231 [ 17.137.. 19.325] 17.360..19.100 | 165.88 [155.92..175.83] 164.47..166.93 | 0.000 0.000..0.001
+  s12f        |  16.639 [ 15.641.. 17.638] 16.085..17.369 | 180.85 [170.00..191.70] 179.72..182.10 | 0.000 0.000..0.000
+  s12m        |  17.815 [ 16.746.. 18.884] 17.214..18.423 | 137.35 [129.11..145.59] 136.28..138.38 | 0.001 0.000..0.005
+  s12l        |  17.434 [ 16.388.. 18.480] 17.026..17.940 | 141.00 [132.54..149.46] 139.95..142.03 | 0.001 0.000..0.006
+  the band is the median times 1 -+ 6 %.
+```
 
 **Gains against the three-arm frontier, and M minus L: gain, 95 % interval, half width, streams seen / not
 seen / reversed / no line, predicted word, dropped resamples.**
 
-(filled from predict.txt after the single held-out run; nothing above this line moves)
+```
+Gain against the three-arm log-log frontier, 2000 resamples of the 40 seeds with default_rng(20261128), seed number as the unit:
+             gain %   [95 % interval]     half width | streams seen / not seen / reversed / no line | predicted word (of N streams) | dropped resamples
+  s12t37r     +4.31 %  [ -0.46 ..  +9.29]  4.89 pp | 16 / 24 /  0 /  0 | not-seen  (40 streams) | 0 of 80000
+  s12f        +7.30 %  [ +2.88 .. +11.12]  4.30 pp | 34 /  6 /  0 /  0 | seen      (40 streams) | 0 of 80000
+  s12m       +19.78 %  [+16.07 .. +23.52]  3.64 pp | 40 /  0 /  0 /  0 | seen      (40 streams) | 0 of 80000
+  s12l       +19.99 %  [+16.23 .. +23.44]  3.62 pp | 40 /  0 /  0 /  0 | seen      (40 streams) | 0 of 80000
+  M minus L   +0.18 pp [ -3.07 ..  +3.34]  3.40 pp |  1 / 39 /  0 /  0 | not-seen  (40 streams) | 0 of 80000
+  each column is the median over the 40 streams taken separately, so a printed half width is not half the difference of the printed ends (evidence/20's own convention).
+```
 
 **The five baselines against evidence/20's prediction for the same seeds (a printed check, not a gate).**
 
-(filled from predict.txt after the single held-out run; nothing above this line moves)
+```
+The five baselines against evidence/20's prediction for the same seeds (its engine: evidence/18's bound.sim on the shared stream; printed, not a gate):
+  s12b3p695   delay  13.578 s (ev20  13.908,  -2.4 %)  polls 256.45 (ev20 256.68,  -0.1 %)
+  s12b6p0     delay  19.763 s (ev20  20.386,  -3.1 %)  polls 159.53 (ev20 159.75,  -0.1 %)
+  s12b10p043  delay  29.575 s (ev20  30.437,  -2.8 %)  polls  96.00 (ev20  96.08,  -0.1 %)
+  s12t37r     delay  18.231 s (ev20  18.517,  -1.5 %)  polls 165.88 (ev20 165.01,  +0.5 %)
+  s12f        delay  16.639 s (ev20  17.047,  -2.4 %)  polls 180.85 (ev20 180.95,  -0.1 %)
+```
