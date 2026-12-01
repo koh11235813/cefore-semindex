@@ -8,7 +8,7 @@ checkout, the L server and the relay are set up here by hand, in this order.
 ## 0. Before anything: confirm nothing is already running
 
 ```sh
-pgrep -fa '[m]ininet|[c]efnetd|[c]smgrd'   # must print nothing
+pgrep -fa '[m]ininet:|[c]efnetd|[c]smgrd'   # must print nothing; the colon keeps the host name mininet-debian out
 ```
 
 ## 1. The one run checkout, at the docs commit that holds this file

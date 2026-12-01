@@ -76,10 +76,14 @@ refuse_if_testbed_running() {
   # A bracket around one letter of the pattern keeps this grep from matching its own argv:
   # pgrep's own command line contains the literal text "[c]efnetd", not the three letters
   # "cef" in a row, so it never matches the pattern it is searching for.
-  local name
-  for name in mininet cefnetd csmgrd; do
-    if pgrep -f "[${name:0:1}]${name:1}" >/dev/null 2>&1; then
-      echo "REFUSING: a $name process is already running. Stop it before this sweep starts." >&2
+  # Mininet is found by the name it gives each host's shell ("bash ... -is mininet:h0"), colon
+  # included: the testbed machine's own host name is mininet-debian, and a bare "mininet" also
+  # matched avahi-daemon and any process that carries the host name, so the sweep refused on an
+  # idle testbed (2026-12-01, found before the first run).
+  local pat
+  for pat in '[m]ininet:' '[c]efnetd' '[c]smgrd'; do
+    if pgrep -f "$pat" >/dev/null 2>&1; then
+      echo "REFUSING: a ${pat//[][]/} process is already running. Stop it before this sweep starts." >&2
       exit 1
     fi
   done
