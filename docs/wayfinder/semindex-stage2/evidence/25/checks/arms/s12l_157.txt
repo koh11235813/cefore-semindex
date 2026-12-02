@@ -1,0 +1,41 @@
+INFO node=h0 kind=state_poll_reschedule rows=20 late=0 row_clamped=0
+INFO node=h0 kind=state_poll_reschedule interval_s=3.695 count=8
+INFO node=h0 kind=state_poll_reschedule interval_s=6.0 count=4
+INFO node=h0 kind=state_poll_reschedule interval_s=10.043 count=8
+INFO node=h0 kind=state_poll rows=20 late=0 row_clamped=0
+INFO node=h0 kind=state_poll interval_s=3.695 count=8
+INFO node=h0 kind=state_poll interval_s=6.0 count=5
+INFO node=h0 kind=state_poll interval_s=10.043 count=7
+INFO node=h1 kind=state_poll_reschedule rows=40 late=0 row_clamped=0
+INFO node=h1 kind=state_poll_reschedule interval_s=3.695 count=18
+INFO node=h1 kind=state_poll_reschedule interval_s=6.0 count=5
+INFO node=h1 kind=state_poll_reschedule interval_s=10.043 count=17
+INFO node=h1 kind=state_poll rows=40 late=0 row_clamped=0
+INFO node=h1 kind=state_poll interval_s=3.695 count=18
+INFO node=h1 kind=state_poll interval_s=6.0 count=7
+INFO node=h1 kind=state_poll interval_s=10.043 count=15
+INFO node=h2 kind=state_poll_reschedule rows=40 late=0 row_clamped=0
+INFO node=h2 kind=state_poll_reschedule interval_s=3.695 count=17
+INFO node=h2 kind=state_poll_reschedule interval_s=6.0 count=6
+INFO node=h2 kind=state_poll_reschedule interval_s=10.043 count=17
+INFO node=h2 kind=state_poll rows=40 late=0 row_clamped=0
+INFO node=h2 kind=state_poll interval_s=3.695 count=17
+INFO node=h2 kind=state_poll interval_s=6.0 count=8
+INFO node=h2 kind=state_poll interval_s=10.043 count=15
+INFO node=h3 kind=state_poll_reschedule rows=40 late=0 row_clamped=0
+INFO node=h3 kind=state_poll_reschedule interval_s=3.695 count=15
+INFO node=h3 kind=state_poll_reschedule interval_s=6.0 count=10
+INFO node=h3 kind=state_poll_reschedule interval_s=10.043 count=15
+INFO node=h3 kind=state_poll rows=40 late=0 row_clamped=0
+INFO node=h3 kind=state_poll interval_s=3.695 count=15
+INFO node=h3 kind=state_poll interval_s=6.0 count=12
+INFO node=h3 kind=state_poll interval_s=10.043 count=13
+INFO node=h4 kind=state_poll_reschedule rows=17 late=0 row_clamped=0
+INFO node=h4 kind=state_poll_reschedule interval_s=3.695 count=4
+INFO node=h4 kind=state_poll_reschedule interval_s=6.0 count=2
+INFO node=h4 kind=state_poll_reschedule interval_s=10.043 count=11
+INFO node=h4 kind=state_poll rows=17 late=0 row_clamped=0
+INFO node=h4 kind=state_poll interval_s=3.695 count=4
+INFO node=h4 kind=state_poll interval_s=6.0 count=3
+INFO node=h4 kind=state_poll interval_s=10.043 count=10
+ARMS PASS (arms and returned values)

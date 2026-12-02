@@ -1,0 +1,42 @@
+INFO node=h0 kind=state_poll_reschedule rows=22 late=0 row_clamped=0
+INFO node=h0 kind=state_poll_reschedule interval_s=3.695 count=10
+INFO node=h0 kind=state_poll_reschedule interval_s=7.39 count=6
+INFO node=h0 kind=state_poll_reschedule interval_s=10.043 count=6
+INFO node=h0 kind=state_poll rows=22 late=0 row_clamped=0
+INFO node=h0 kind=state_poll interval_s=3.695 count=11
+INFO node=h0 kind=state_poll interval_s=7.39 count=6
+INFO node=h0 kind=state_poll interval_s=10.043 count=5
+INFO node=h1 kind=state_poll_reschedule rows=44 late=0 row_clamped=0
+INFO node=h1 kind=state_poll_reschedule interval_s=3.695 count=23
+INFO node=h1 kind=state_poll_reschedule interval_s=7.39 count=9
+INFO node=h1 kind=state_poll_reschedule interval_s=10.043 count=12
+INFO node=h1 kind=state_poll rows=44 late=0 row_clamped=0
+INFO node=h1 kind=state_poll interval_s=3.695 count=25
+INFO node=h1 kind=state_poll interval_s=7.39 count=9
+INFO node=h1 kind=state_poll interval_s=10.043 count=10
+INFO node=h2 kind=state_poll_reschedule rows=40 late=0 row_clamped=0
+INFO node=h2 kind=state_poll_reschedule interval_s=3.695 count=17
+INFO node=h2 kind=state_poll_reschedule interval_s=7.39 count=11
+INFO node=h2 kind=state_poll_reschedule interval_s=10.043 count=12
+INFO node=h2 kind=state_poll rows=40 late=0 row_clamped=0
+INFO node=h2 kind=state_poll interval_s=3.695 count=19
+INFO node=h2 kind=state_poll interval_s=7.39 count=11
+INFO node=h2 kind=state_poll interval_s=10.043 count=10
+INFO node=h3 kind=state_poll_reschedule rows=47 late=0 row_clamped=0
+INFO node=h3 kind=state_poll_reschedule interval_s=3.695 count=29
+INFO node=h3 kind=state_poll_reschedule interval_s=7.39 count=8
+INFO node=h3 kind=state_poll_reschedule interval_s=10.043 count=10
+INFO node=h3 kind=state_poll rows=47 late=0 row_clamped=0
+INFO node=h3 kind=state_poll interval_s=3.695 count=31
+INFO node=h3 kind=state_poll interval_s=7.39 count=8
+INFO node=h3 kind=state_poll interval_s=10.043 count=8
+INFO node=h4 kind=state_poll_reschedule rows=23 late=0 row_clamped=0
+INFO node=h4 kind=state_poll_reschedule interval_s=3.695 count=13
+INFO node=h4 kind=state_poll_reschedule interval_s=7.39 count=5
+INFO node=h4 kind=state_poll_reschedule interval_s=10.043 count=5
+INFO node=h4 kind=state_poll rows=23 late=0 row_clamped=0
+INFO node=h4 kind=state_poll interval_s=3.695 count=14
+INFO node=h4 kind=state_poll interval_s=7.39 count=5
+INFO node=h4 kind=state_poll interval_s=10.043 count=4
+NOT CHECKED: no --record-dir given, so the returned-value half was skipped; the log is the only record of what was returned here, and comparing it with itself would be a tautology, not a check.
+ARMS PASS (arms only: returned values NOT CHECKED)

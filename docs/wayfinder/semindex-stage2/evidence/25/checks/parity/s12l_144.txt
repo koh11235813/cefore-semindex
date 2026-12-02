@@ -1,0 +1,16 @@
+INFO node=h0 logged_reschedule_rows=17 recorded_resolutions=17 joined_pairs=17 recorded_sends=17
+INFO node=h0 decider_counts={'applied': 17, 'clamped_by_wait': 0, 'deferred': 17, 'event': 'decider_counts', 'late': 0, 'orphan': 0, 'overlap': 0, 'ts_ms': 1796128988752, 'unanswered': 0, 'unanswered_asked': []}
+INFO node=h0 state_poll_late_reply_count=0 answered_empty_unknown_rows=0 agent_start_count=1 record_start_count=1
+INFO node=h1 logged_reschedule_rows=40 recorded_resolutions=40 joined_pairs=40 recorded_sends=40
+INFO node=h1 decider_counts={'applied': 40, 'clamped_by_wait': 0, 'deferred': 40, 'event': 'decider_counts', 'late': 0, 'orphan': 0, 'overlap': 0, 'ts_ms': 1796128988756, 'unanswered': 0, 'unanswered_asked': []}
+INFO node=h1 state_poll_late_reply_count=0 answered_empty_unknown_rows=0 agent_start_count=1 record_start_count=1
+INFO node=h2 logged_reschedule_rows=42 recorded_resolutions=42 joined_pairs=42 recorded_sends=42
+INFO node=h2 decider_counts={'applied': 42, 'clamped_by_wait': 0, 'deferred': 42, 'event': 'decider_counts', 'late': 0, 'orphan': 0, 'overlap': 0, 'ts_ms': 1796128988771, 'unanswered': 0, 'unanswered_asked': []}
+INFO node=h2 state_poll_late_reply_count=0 answered_empty_unknown_rows=0 agent_start_count=1 record_start_count=1
+INFO node=h3 logged_reschedule_rows=45 recorded_resolutions=45 joined_pairs=45 recorded_sends=45
+INFO node=h3 decider_counts={'applied': 45, 'clamped_by_wait': 0, 'deferred': 45, 'event': 'decider_counts', 'late': 0, 'orphan': 0, 'overlap': 0, 'ts_ms': 1796128988772, 'unanswered': 0, 'unanswered_asked': []}
+INFO node=h3 state_poll_late_reply_count=0 answered_empty_unknown_rows=0 agent_start_count=1 record_start_count=1
+INFO node=h4 logged_reschedule_rows=20 recorded_resolutions=20 joined_pairs=20 recorded_sends=20
+INFO node=h4 decider_counts={'applied': 20, 'clamped_by_wait': 0, 'deferred': 20, 'event': 'decider_counts', 'late': 0, 'orphan': 0, 'overlap': 0, 'ts_ms': 1796128988719, 'unanswered': 0, 'unanswered_asked': []}
+INFO node=h4 state_poll_late_reply_count=0 answered_empty_unknown_rows=0 agent_start_count=1 record_start_count=1
+PARITY PASS joined=164 excused_decisions=0 (overlap=0 unanswered=0)

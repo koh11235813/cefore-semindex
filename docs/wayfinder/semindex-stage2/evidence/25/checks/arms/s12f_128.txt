@@ -1,0 +1,51 @@
+INFO node=h0 kind=state_poll_reschedule rows=25 late=0 row_clamped=0
+INFO node=h0 kind=state_poll_reschedule interval_s=3.695 count=14
+INFO node=h0 kind=state_poll_reschedule interval_s=5.5424999999999995 count=6
+INFO node=h0 kind=state_poll_reschedule interval_s=8.313749999999999 count=4
+INFO node=h0 kind=state_poll_reschedule interval_s=10.043 count=1
+INFO node=h0 kind=state_poll rows=25 late=0 row_clamped=0
+INFO node=h0 kind=state_poll interval_s=3.695 count=14
+INFO node=h0 kind=state_poll interval_s=5.5424999999999995 count=6
+INFO node=h0 kind=state_poll interval_s=8.313749999999999 count=4
+INFO node=h0 kind=state_poll interval_s=10.043 count=1
+INFO node=h1 kind=state_poll_reschedule rows=51 late=0 row_clamped=0
+INFO node=h1 kind=state_poll_reschedule interval_s=3.695 count=33
+INFO node=h1 kind=state_poll_reschedule interval_s=5.5424999999999995 count=8
+INFO node=h1 kind=state_poll_reschedule interval_s=8.313749999999999 count=5
+INFO node=h1 kind=state_poll_reschedule interval_s=10.043 count=5
+INFO node=h1 kind=state_poll rows=52 late=0 row_clamped=0
+INFO node=h1 kind=state_poll interval_s=3.695 count=34
+INFO node=h1 kind=state_poll interval_s=5.5424999999999995 count=8
+INFO node=h1 kind=state_poll interval_s=8.313749999999999 count=5
+INFO node=h1 kind=state_poll interval_s=10.043 count=5
+INFO node=h2 kind=state_poll_reschedule rows=46 late=0 row_clamped=0
+INFO node=h2 kind=state_poll_reschedule interval_s=3.695 count=24
+INFO node=h2 kind=state_poll_reschedule interval_s=5.5424999999999995 count=8
+INFO node=h2 kind=state_poll_reschedule interval_s=8.313749999999999 count=8
+INFO node=h2 kind=state_poll_reschedule interval_s=10.043 count=6
+INFO node=h2 kind=state_poll rows=46 late=0 row_clamped=0
+INFO node=h2 kind=state_poll interval_s=3.695 count=25
+INFO node=h2 kind=state_poll interval_s=5.5424999999999995 count=8
+INFO node=h2 kind=state_poll interval_s=8.313749999999999 count=8
+INFO node=h2 kind=state_poll interval_s=10.043 count=5
+INFO node=h3 kind=state_poll_reschedule rows=49 late=0 row_clamped=0
+INFO node=h3 kind=state_poll_reschedule interval_s=3.695 count=29
+INFO node=h3 kind=state_poll_reschedule interval_s=5.5424999999999995 count=8
+INFO node=h3 kind=state_poll_reschedule interval_s=8.313749999999999 count=7
+INFO node=h3 kind=state_poll_reschedule interval_s=10.043 count=5
+INFO node=h3 kind=state_poll rows=49 late=0 row_clamped=0
+INFO node=h3 kind=state_poll interval_s=3.695 count=31
+INFO node=h3 kind=state_poll interval_s=5.5424999999999995 count=8
+INFO node=h3 kind=state_poll interval_s=8.313749999999999 count=7
+INFO node=h3 kind=state_poll interval_s=10.043 count=3
+INFO node=h4 kind=state_poll_reschedule rows=25 late=0 row_clamped=0
+INFO node=h4 kind=state_poll_reschedule interval_s=3.695 count=14
+INFO node=h4 kind=state_poll_reschedule interval_s=5.5424999999999995 count=6
+INFO node=h4 kind=state_poll_reschedule interval_s=8.313749999999999 count=4
+INFO node=h4 kind=state_poll_reschedule interval_s=10.043 count=1
+INFO node=h4 kind=state_poll rows=25 late=0 row_clamped=0
+INFO node=h4 kind=state_poll interval_s=3.695 count=15
+INFO node=h4 kind=state_poll interval_s=5.5424999999999995 count=6
+INFO node=h4 kind=state_poll interval_s=8.313749999999999 count=4
+NOT CHECKED: no --record-dir given, so the returned-value half was skipped; the log is the only record of what was returned here, and comparing it with itself would be a tautology, not a check.
+ARMS PASS (arms only: returned values NOT CHECKED)

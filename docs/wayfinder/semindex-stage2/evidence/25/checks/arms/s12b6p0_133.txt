@@ -1,0 +1,17 @@
+INFO node=h0 kind=state_poll_reschedule rows=0 late=0 row_clamped=0
+INFO node=h0 kind=state_poll rows=22 late=0 row_clamped=0
+INFO node=h0 kind=state_poll interval_s=6.0 count=22
+INFO node=h1 kind=state_poll_reschedule rows=0 late=0 row_clamped=0
+INFO node=h1 kind=state_poll rows=43 late=0 row_clamped=0
+INFO node=h1 kind=state_poll interval_s=6.0 count=43
+INFO node=h2 kind=state_poll_reschedule rows=0 late=0 row_clamped=0
+INFO node=h2 kind=state_poll rows=44 late=0 row_clamped=0
+INFO node=h2 kind=state_poll interval_s=6.0 count=44
+INFO node=h3 kind=state_poll_reschedule rows=0 late=0 row_clamped=0
+INFO node=h3 kind=state_poll rows=44 late=0 row_clamped=0
+INFO node=h3 kind=state_poll interval_s=6.0 count=44
+INFO node=h4 kind=state_poll_reschedule rows=0 late=0 row_clamped=0
+INFO node=h4 kind=state_poll rows=22 late=0 row_clamped=0
+INFO node=h4 kind=state_poll interval_s=6.0 count=22
+NOT CHECKED: no --record-dir given, so the returned-value half was skipped; the log is the only record of what was returned here, and comparing it with itself would be a tautology, not a check.
+ARMS PASS (arms only: returned values NOT CHECKED)
