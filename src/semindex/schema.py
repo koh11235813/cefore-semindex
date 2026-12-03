@@ -85,11 +85,6 @@ class IndexRecord:
     model_id: str = DEFAULT_MODEL_ID
     supersedes: RecordKey | None = None
 
-    @property
-    def key(self) -> RecordKey:
-        """This record's own (origin, seq) identity."""
-        return RecordKey(self.origin, self.seq)
-
 
 def validate(record: IndexRecord) -> None:
     """Raise RecordError if `record` violates the fixed vocabulary or shape.
