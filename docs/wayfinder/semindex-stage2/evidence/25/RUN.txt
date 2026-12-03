@@ -34,8 +34,7 @@ L's server (steps 2 and 3, lrun.sh push / start / forward / probe, run before th
   - adapter: /tmp/ev25-l/adapters/L_v2 -> /home/yamakawa/Development/semindex-learn/retrain_v2/adapters_v2/r2/ep1
   - code: /tmp/ev25-l/repo is a plain file copy of docs/ and src/, not a git checkout; all 173 *.py and
     *.json files under it equal `git archive c31aa492 docs src` (sha256, checked read-only on hpc-debian
-    on 2026-12-02 and recorded in evidence/27/RUN.txt, which is not on this branch: it is on branch
-    docs/stage2-evidence-27, commit 42daf5d; other files such as *.md were not compared).
+    on 2026-12-02 and recorded in evidence/27/RUN.txt; other files such as *.md were not compared).
   - store: /tmp/ev25-l/store resolves to /home/yamakawa/Development/semindex-learn/store (same
     evidence/27/RUN.txt).
   - the server's READY line for the sweep (t25/lserver.log on hpc-debian), verbatim:

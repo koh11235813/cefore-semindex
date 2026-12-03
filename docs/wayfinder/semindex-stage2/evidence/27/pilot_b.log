@@ -1,0 +1,14 @@
+[ERROR] `past_key_values` is part of Lfm3VlModel.forward's signature, but not documented. Make sure to add it to the docstring of the function in /tmp/ev27-d1/hf-home/modules/transformers_modules/a6bce774e6dde338dcc3036ceb5d91f78bf4c19e/6980196fa389945e/modeling_lfm3_vl.py.
+[ERROR] `past_key_values` is part of Lfm3VlForConditionalGeneration.forward's signature, but not documented. Make sure to add it to the docstring of the function in /tmp/ev27-d1/hf-home/modules/transformers_modules/a6bce774e6dde338dcc3036ceb5d91f78bf4c19e/6980196fa389945e/modeling_lfm3_vl.py.
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /tmp/ev27-d1/hf-home/modules/transformers_modules/a6bce774e6dde338dcc3036ceb5d91f78bf4c19e/6980196fa389945e/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /tmp/ev27-d1/hf-home/modules/transformers_modules/a6bce774e6dde338dcc3036ceb5d91f78bf4c19e/6980196fa389945e/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3VlModel.forward's signature, but not documented. Make sure to add it to the docstring of the function in /tmp/ev27-d1/hf-home/modules/transformers_modules/a6bce774e6dde338dcc3036ceb5d91f78bf4c19e/b87da1672eb5c0b9/modeling_lfm3_vl.py.
+[ERROR] `past_key_values` is part of Lfm3VlForConditionalGeneration.forward's signature, but not documented. Make sure to add it to the docstring of the function in /tmp/ev27-d1/hf-home/modules/transformers_modules/a6bce774e6dde338dcc3036ceb5d91f78bf4c19e/b87da1672eb5c0b9/modeling_lfm3_vl.py.
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /tmp/ev27-d1/hf-home/modules/transformers_modules/a6bce774e6dde338dcc3036ceb5d91f78bf4c19e/b87da1672eb5c0b9/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /tmp/ev27-d1/hf-home/modules/transformers_modules/a6bce774e6dde338dcc3036ceb5d91f78bf4c19e/b87da1672eb5c0b9/modeling_lfm3.py.
+Loading weights:   0%|          | 0/424 [00:00<?, ?it/s]Loading weights: 100%|██████████| 424/424 [00:00<00:00, 6302.15it/s]
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+[d1_2B] 2 runs in 16.2s (workers=1): score=38402.059 polls=185.500 delay=19055.158 cens=0.0000 ties=0.0099 arms=[0.362, 0.638, 0.0]
+Saved pilot_b.csv
+/usr/lib/python3.13/multiprocessing/resource_tracker.py:301: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-kezj18ci'}
+  warnings.warn(

@@ -1,0 +1,259 @@
+evidence/27 -- the untuned LiquidAI/d1-2B scored as the poll-interval decider on seeds 81-100
+2026-12-01 (download, code read, CPU smoke) and 2026-12-02 (GPU run, analysis). Times are JST
+(+09:00) on both hosts unless marked Z.
+
+Nothing in this directory was fitted. Seeds 121-160 were not opened by any step below; eval_d1.py
+refuses them (evidence/26/eval_harness.py check_allowed_seeds) and evidence/22/port.py refuses any
+seed above 100.
+
+========================================================================
+1. Host and layout
+========================================================================
+Host: hpc-debian, NVIDIA RTX PRO 5000 Blackwell, driver 595.71.05, 48935 MiB.
+
+ROOT=/tmp/ev27-d1 on hpc-debian:
+  repo     -> /tmp/ev25-l/repo         (symlink; the checkout evidence/25's L server used)
+  store    -> /tmp/ev25-l/store        (symlink; the replay store)
+  .venv    -> /tmp/ev25-l/.venv        (symlink; itself -> ~/Development/semindex-learn/.venv)
+  hf-home/hub/models--LiquidAI--d1-2B  (3.6 GB snapshot, see 2)
+  pylib/                               (torchvision and pillow only, see 3)
+  eval_d1.py, d1_run.sh, smoke_d1.py   (byte-equal to the copies here, see 8)
+  failed1/                             (the crashed first launch, see 6)
+
+Interpreter on hpc: Python 3.13.5, torch 2.15.0+cu132, transformers 5.24.0, peft 0.22.0 (the shared
+venv, left unchanged). PYTHONPATH=/tmp/ev27-d1:/tmp/ev27-d1/pylib:/tmp/ev25-l/repo/src.
+Other versions that shape the number: triton 3.9.0 (picks the short-conv kernel), tokenizers 0.23.3
+(token ids), numpy 2.5.4, safetensors 0.8.0, accelerate 1.16.0. venv_packages.txt here is the full list
+(62 lines: every distribution of /tmp/ev25-l/.venv via importlib.metadata, plus pylib's torchvision and
+pillow), read on hpc 2026-12-02 after the full run, read-only, by
+  ssh -o BatchMode=yes hpc-debian bash -s <<'EOF' > venv_packages.txt
+  /tmp/ev25-l/.venv/bin/python -B -c '
+  import importlib.metadata as m, sys
+  print("python", sys.version.split()[0], sys.prefix)
+  for d in sorted(m.distributions(), key=lambda d: d.metadata["Name"].lower()):
+      print(d.metadata["Name"] + "==" + d.version)
+  '
+  PYTHONPATH=/tmp/ev27-d1/pylib /tmp/ev25-l/.venv/bin/python -B -c 'import torchvision, PIL; print("pylib torchvision==" + torchvision.__version__, "pillow==" + PIL.__version__)'
+  EOF
+The venv is shared with other efforts, so this list is the state of that day, not a lock.
+The scored run took the Triton short-conv kernel by the code's conditions (integrations_lfm3.py:103-111:
+triton present, tl.gather present, CUDA tensor, grad off; eval_d1.read_three runs under torch.no_grad
+on cuda and system_one under inference_mode). No instrumentation recorded the kernel actually taken.
+A tuned d1 scored under no_grad on CUDA takes the same path as this untuned baseline.
+
+What the three /tmp/ev25-l links hold (checked read-only on hpc, 2026-12-02):
+  /tmp/ev25-l/repo   a plain file copy of docs/ and src/, not a git checkout (git -C fails with "not a
+                     git repository"). All 173 *.py and *.json files under it equal commit
+                     c31aa492c2def58067c40271bee7d87c132547d2 of this repo: their sha256 list, made on hpc
+                     with find ... | LC_ALL=C sort | xargs sha256sum, passed sha256sum -c against
+                     `git archive c31aa492 docs src`, which holds exactly 173 such files. Other files
+                     (e.g. *.md) were not compared.
+  /tmp/ev25-l/store  resolves to /home/yamakawa/Development/semindex-learn/store
+  /tmp/ev25-l/.venv  resolves to /home/yamakawa/Development/semindex-learn/.venv
+
+Rebuilding ROOT without /tmp/ev25-l (/tmp can be cleared by a reboot; not tried):
+  repo     -> a checkout of commit c31aa492 (eval_d1.py resolves it with realpath, so a symlink is fine)
+  store    -> ~/Development/semindex-learn/store
+  .venv    -> ~/Development/semindex-learn/.venv  (check its versions against venv_packages.txt)
+  hf-home/ -> the d1 download of 2, checked with d1_snapshot.sha256
+  pylib/   -> the two installs of 4
+and in d1_run.sh change /tmp/ev25-l/repo/src in PYTHONPATH to that checkout's src. d1_run.sh here is
+left byte-equal to the file that ran, so it still names /tmp/ev25-l/repo/src.
+Interpreter for the analysis (gain_d1.py), local: /home/lab_shared/cefore-semindex/.venv/bin/python3,
+Python 3.12.13, numpy 2.5.4.
+
+========================================================================
+2. Download, without a token (2026-12-01 14:18 JST, 05:18:35Z)
+========================================================================
+  ssh -o BatchMode=yes hpc-debian 'mkdir -p /tmp/ev27-d1/hf-home && cd /tmp/ev27-d1 && (env -u HF_TOKEN HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_OFFLINE=0 HF_HOME=/tmp/ev27-d1/hf-home nohup /tmp/ev25-l/.venv/bin/python -c "
+  from huggingface_hub import snapshot_download
+  p = snapshot_download(\"LiquidAI/d1-2B\", revision=\"a6bce774e6dde338dcc3036ceb5d91f78bf4c19e\", token=False)
+  print(\"DONE\", p)
+  " > dl.log 2>&1 < /dev/null &)'
+
+No token took part: HF_TOKEN was unset for the process, implicit token lookup was disabled, and
+token=False was passed. HF_HUB_OFFLINE was 0 for this step only. dl.log shows
+"Fetching 42 files ... 42/42 [00:34<00:00]", the hub's warning "You are sending unauthenticated
+requests to the HF Hub", and as last line
+  DONE /tmp/ev27-d1/hf-home/hub/models--LiquidAI--d1-2B/snapshots/a6bce774e6dde338dcc3036ceb5d91f78bf4c19e
+
+The snapshot holds 42 files (counted through the hub's symlinks), 3854767218 bytes (du -sLb).
+d1_snapshot.sha256 here is sha256sum of every resolved file, LC_ALL=C sorted by path relative to the
+snapshot dir. It was checked again on 2026-12-02 with (read-only on hpc):
+  ssh -o BatchMode=yes hpc-debian 'cd /tmp/ev27-d1/hf-home/hub/models--LiquidAI--d1-2B/snapshots/a6bce774e6dde338dcc3036ceb5d91f78bf4c19e && sha256sum -c --quiet -' < d1_snapshot.sha256
+which printed nothing and returned 0.
+
+========================================================================
+3. Reading the remote code before running it (2026-12-01, 05:18Z-05:23Z)
+========================================================================
+d1 loads with trust_remote_code, so its Python was read before any of it ran.
+
+A local read copy of 31 files (all *.py, *.json except tokenizer.json, chat_template.jinja) was
+fetched with curl from https://huggingface.co/LiquidAI/d1-2B/raw/<revision>/<file>, with HF_TOKEN
+unset, into the session scratchpad (scratchpad/d1/hf/, not kept). README.md was already there and its
+sha256 6db5f660... equals the snapshot's. tokenizer.json was never fetched locally.
+
+That copy was compared with the hpc snapshot (05:19:22Z):
+  (cd hf && sha256sum *.py *.json *.jinja | sort -k2) > local.sha
+  ssh hpc-debian "cd <snapshot> && sha256sum *.py *.json *.jinja | sort -k2" > hpc.sha
+hpc.sha has 32 lines and local.sha 31; the extra line is tokenizer.json. The 31 common lines are equal
+(comm -12 gives 31), so the code that was read is the code that ran. tokenizer.json, the weights
+(model.safetensors) and the non-code files (README.md aside) are covered only by d1_snapshot.sha256.
+All 32 lines of hpc.sha occur verbatim in d1_snapshot.sha256 (grep -cFxf gives 32).
+
+What the read found (a read-only subagent plus an own grep):
+  grep -nE "import (requests|urllib|socket|http|subprocess|pickle)|os\.system|hf_hub_download|snapshot_download|torch\.load|\bexec\(|\beval\(|open\(.*['\"]w" *.py
+hit only runner.py:280 and modeling_d1.py:53, both torch's .eval() mode switch. No network, no
+subprocess, no pickle or torch.load, no file writes; the only environment read is D1_VISION_MAX_PIXELS
+(runner.py:51). calibration.json and the tokenizer resolve against the local snapshot. There is no
+sampling: one forward pass, logits at the answer slot divided by the calibration temperature
+1.337398453966105, then a softmax over the options. The same read predicted that loading would fail on
+a top-level `from torchvision.transforms.v2 import functional` in image_processing_lfm3_vl.py:27 and
+video_processing_lfm3_vl.py:26, which is the reason for 4.
+
+========================================================================
+4. pylib: torchvision and pillow beside the shared venv
+========================================================================
+torch 2.15.0 had no released torchvision on the default index, the shared venv holds neither
+torchvision nor PIL, and d1's image and video processors import torchvision at module level even
+for text-only states. The two packages were put in a separate target dir so the shared venv stays as
+it is:
+
+  cd /tmp/ev27-d1 && UV_CACHE_DIR=/tmp/ev27-d1/uv-cache UV_NO_CONFIG=1 ~/.local/bin/uv pip install --python /tmp/ev25-l/.venv/bin/python --target /tmp/ev27-d1/pylib --no-deps pillow
+      -> + pillow==13.0.0                                         (05:24:10Z)
+  cd /tmp/ev27-d1 && rm -rf pylib/torchvision && UV_CACHE_DIR=/tmp/ev27-d1/uv-cache UV_NO_CONFIG=1 ~/.local/bin/uv pip install --python /tmp/ev25-l/.venv/bin/python --target /tmp/ev27-d1/pylib --no-deps --index-url https://download.pytorch.org/whl/cu132 torchvision==0.29.1+cu132
+                                                                  (05:24:28Z)
+  CUDA_VISIBLE_DEVICES= PYTHONPATH=/tmp/ev27-d1/pylib ./.venv/bin/python -W default -c 'import torch,torchvision;from torchvision.transforms.v2 import functional as F;...'
+      -> 2.15.0+cu132 0.29.1+cu132 ok
+
+pylib holds pillow-13.0.0.dist-info and torchvision-0.29.1+cu132.dist-info.
+
+Before that, three smoke attempts failed, in this order:
+  05:23:50Z  AssertionError at evidence/20/predict.py:75. ROOT/repo is a symlink, and predict.py asserts
+             that the modules it loads sit under the very path it was handed. Fixed in eval_d1.py by
+             resolving the checkout with os.path.realpath (REPO, line 26).
+  05:24:01Z  ImportError: cannot import name 'PILImageResampling', with a hand-written torchvision stand-in
+             stub in pylib/torchvision. Hence the pillow install.
+  05:24:19Z  still failing inside the stub. Hence the real torchvision wheel; the rm -rf above removed the
+             stub on hpc. The stub was never used for any scored row.
+
+========================================================================
+5. CPU smoke (2026-12-01 05:24:40Z, result 05:25:34Z)
+========================================================================
+  ssh -o BatchMode=yes hpc-debian "cd /tmp/ev27-d1 && CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/tmp/ev27-d1:/tmp/ev27-d1/pylib:/tmp/ev25-l/repo/src ROOT=/tmp/ev27-d1 timeout 900 ./.venv/bin/python -B smoke_d1.py 2>&1 | grep -v Warning | tail -45"
+
+  loaded cpu fp32 in 2.7 s
+  three [0.3446, 0.5288, 0.1266] 12782 ms
+  three [0.3446, 0.5288, 0.1266] 7050 ms
+  three [0.3446, 0.5288, 0.1266] 6986 ms
+  {'answers': {'arm': {'type': 'choice', 'choice': 'mid', 'confidence': 0.5288170467687829, 'probabilities': {'short': 0.34458620254080596, 'mid': 0.5288170467687829, 'long': 0.12659675069041115}}}, 'usage': {'input_tokens': 231, 'output_tokens': 0}}
+  repeat equal: True
+
+HF offline is not on that command line because eval_d1.py imports evidence/23's prefill.py first,
+which pops HF_TOKEN and HUGGING_FACE_HUB_TOKEN, sets HF_HUB_DISABLE_IMPLICIT_TOKEN=1,
+HF_HOME=ROOT/hf-home and HF_HUB_OFFLINE=1 (prefill.py:48-52); load_d1 also passes
+local_files_only=True.
+The smoke ran the eval_d1.py of that moment, which predates the 2026-12-02 sys.path rewrite (eval_d1.py
+lines 38-44). That version was not saved; the rewrite touches only import order, and smoke_d1.py runs
+in a single process where the crash of 6 cannot occur.
+
+========================================================================
+6. Launch condition and the crashed first launch (2026-12-02)
+========================================================================
+d1 was started only after the seeds 121-160 sweep on the testbed had ended (02:41:09) and evidence/25's
+L_v2 GPU server had been stopped, so that sweep's GPU timing was not shared with anything. d1_run.sh
+itself refuses to start (writing d1.refused) when nvidia-smi lists any compute process; no d1.refused
+exists.
+
+First launch, 02:42:11 (failed1/d1.started = 2026-12-02T02:42:11+09:00): spawned pool workers re-ran
+eval_d1.py on the parent's sys.path, prefill.py's entries under the symlinked ROOT/repo came before the
+resolved evidence/22, port.py's realpath assertion stopped every worker, and multiprocessing.Pool
+respawned them without end. How it was stopped is not recorded here; failed1/ keeps d1_run.out (0 B), d1.started and
+pilot_a.log (1732165 B). Fix: eval_d1.py rewrites every sys.path entry under ROOT/repo to its realpath
+(lines 38-44), and d1_run.sh got a per-step time limit and result check (lines 12-21), so a step that
+dies stops the chain with d1.failed.
+
+Relaunch, 2026-12-01T17:44:06Z, from the session: `ssh hpc-debian bash -s < launch.sh` with launch.sh =
+  cd /tmp/ev27-d1 && mkdir -p failed1 && mv pilot_a.log d1.started d1_run.out failed1/ 2>/dev/null
+  setsid nohup bash d1_run.sh > d1_run.out 2>&1 < /dev/null &
+  echo launched
+which printed "launched" and "Wed Dec  2 02:44:06 AM JST 2026".
+
+========================================================================
+7. Pilots and the full run
+========================================================================
+File mtimes on hpc (ls --full-time, read 2026-12-02):
+  d1.started     02:44:06.885   content 2026-12-02T02:44:06+09:00
+  pilot_a.log    02:44:24.413   pilot_a.csv 02:44:24.325
+  pilot_b.log    02:44:42.089   pilot_b.csv 02:44:42.005
+  eval_d1.log    03:25:21.975   eval_d1.csv 03:25:21.903
+  d1.done        03:25:22.147   content rc 0 2026-12-02T03:25:22+09:00
+No d1.failed, no d1.refused. The full step therefore ran from about 02:44:42 to 03:25:22; its own log
+line gives 2438.4 s from pool start to the print.
+
+The one result line of each log:
+  pilot_a.log  [d1_2B] 2 runs in 16.3s (workers=2): score=38402.059 polls=185.500 delay=19055.158 cens=0.0000 ties=0.0099 arms=[0.362, 0.638, 0.0]
+  pilot_b.log  [d1_2B] 2 runs in 16.2s (workers=1): score=38402.059 polls=185.500 delay=19055.158 cens=0.0000 ties=0.0099 arms=[0.362, 0.638, 0.0]
+  eval_d1.log  [d1_2B] 800 runs in 2438.4s (workers=4): score=38221.510 polls=184.706 delay=18957.394 cens=0.0000 ties=0.0148 arms=[0.345, 0.655, 0.0]
+arms= is rounded to 3 decimals (eval_d1.py:180). Summed over the 800 rows of eval_d1.csv, n_short,
+n_mid, n_long are 55396, 105096, 73 of 160565 decisions (= the sum of reads), shares 0.34501, 0.65454,
+0.000455; 53 runs have n_long > 0. So d1 chose long 73 times, and the 0.0 above is rounding.
+The other log lines are transformers' "[ERROR] `past_key_values` is part of ... signature, but not
+documented" docstring notices, a deprecation note and "Loading weights ... /424" bars, once per worker
+load, plus multiprocessing's leaked-semaphore warning at exit. They are kept verbatim; none is a failure
+(rc 0, 800 rows written).
+
+Pilot equality:
+  cmp pilot_a.csv pilot_b.csv                                   -> equal (2 workers vs 1 worker)
+  { head -1 eval_d1.csv; awk 'NR==2||NR==3' eval_d1.csv; } | cmp - pilot_a.csv  -> equal
+eval_d1.csv has 801 lines (header + 800), seeds 81-100 x streams 0-39.
+
+========================================================================
+8. Analysis: gain_d1.txt and the fake-csv check (2026-12-02, local)
+========================================================================
+gain_d1.py is evidence/26/verify/gain.py lines 1-80 with the untuned gemma and d1 added. The copy here
+differs from the session's working copy (sha256 8ca73994...) only in that EV is derived from the
+file's own location, so it reads ../23, ../24 and ../26 of the same checkout.
+
+From this directory:
+  /home/lab_shared/cefore-semindex/.venv/bin/python3 -B gain_d1.py eval_d1.csv > /tmp/x.txt
+  cmp /tmp/x.txt gain_d1.txt                                   -> equal
+(gain_d1.txt itself was written by the working copy reading the evidence/25 worktree, 03:26.)
+
+The check that gain_d1.py scores a d1 csv the same way it scores F: a fake d1 csv made of
+evidence/23/eval.csv's F rows renamed d1_2B. Python's csv writer ends lines with CRLF, so a sed
+rename does not reproduce the file; this does, byte for byte against the session's fake_d1.csv:
+  /home/lab_shared/cefore-semindex/.venv/bin/python3 -B -c '
+  import csv, sys
+  r = csv.DictReader(open(sys.argv[1]))
+  w = csv.DictWriter(sys.stdout, r.fieldnames)
+  w.writeheader()
+  for row in r:
+      if row["decider"] == "F":
+          row["decider"] = "d1_2B"; w.writerow(row)
+  ' ../23/eval.csv > <scratch>/fake_d1.csv
+  /home/lab_shared/cefore-semindex/.venv/bin/python3 -B gain_d1.py <scratch>/fake_d1.csv
+prints, among others,
+  d1_2B        36150.829                  (= F's mean)
+  d1_2B              median   +6.45  [ +0.89..+11.84]  streams {'seen': 22, 'not-seen': 18, 'reversed': 0, 'no line': 0}  dropped 0
+  d1_2B - F          median   +0.00  [ +0.00.. +0.00]  streams {'seen': 0, 'not-seen': 40, 'reversed': 0, 'no line': 0}  dropped 0
+The fake csv and its output are not kept.
+
+========================================================================
+9. sha256 of the files here
+========================================================================
+Run outputs (equal to what came back from hpc):
+  2a7aabd85f43cc38aedb2d98dbdee91d5662d319d34966f123b6117c57a2dd26  eval_d1.csv
+  9354f95d8794e6279beee66814091517a46475089c6c4ed48c99f98f0a5bd135  eval_d1.log
+  8fd823a2b80545e8c5ac281a8603385f047ad04e709d74de55176e9fdaeb6a61  pilot_a.csv
+  ed493cd585c3a736e3532971525099bc598be608ad61bec5a0896dfe2c8b40ac  pilot_a.log
+  8fd823a2b80545e8c5ac281a8603385f047ad04e709d74de55176e9fdaeb6a61  pilot_b.csv
+  725d7c579079de9b9ab7e057199899ae03744d907b7d5ee83c429ac55a766e37  pilot_b.log
+  e873add9ceb51636e4c91dc49ff54d84966dc19472ef21f15a03b4466190c0b2  gain_d1.txt
+Package listing (read after the run, see 1; not a run output):
+  909a8c4b868bf1d417ff9e2fc62970ca014d7ba5e207e05f618efe9d989dbe97  venv_packages.txt
+Scripts; the first three are byte-equal to the files that ran on hpc:
+  8ac6a59998073bee6baa50df16ce2fc7d56c9a1e6aef3abea974864240d2cef6  eval_d1.py
+  f11e9fc6cff286d86e8ba8b0867d44034feaa3cf41d2dea277050ed872327eb3  d1_run.sh
+  15f6338afeec002dc88f35963db3389b4853b03cf93c2032fdd9b96d8d174d3b  smoke_d1.py
+  db303a6e669f0c0257c6d7cb374432e807caba1391dd5b4f9aa8360e6e1af394  gain_d1.py
