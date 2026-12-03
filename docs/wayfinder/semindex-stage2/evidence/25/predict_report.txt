@@ -1,0 +1,80 @@
+predict.py --report, workers 3
+Gate 0, code: 19 files of /home/lab_shared/wt/semindex-ev25/src/semindex byte-equal to /home/lab_shared/wt/semindex-decider/src/semindex
+Gate 1, M's pins: mdecider.load(26/m_r1_full_128.npz) passed its pin check, 14 pinned files including the weights 2f9323ae997b46ecb4d2585eedc7f56f810ab345f5827db991d68b6e18df683d
+  semindex.evalgen imported from /home/lab_shared/wt/semindex-ev25/src/semindex/evalgen.py; 5 engine files at the scoring's digests
+
+Gate 2, the generator against the stored descriptions of seeds 1 to 20 at p 0.2: every outage event and every record schedule equal.
+  Compared as objects, not as files: `generate_run` would write a ReCefore yaml and a per-node config beside each description, and those configs carry key material.
+  and evidence/21's experiment_of (stage s11a, which the run dicts use) gives the same events and schedule as evidence/20's on all 20 seeds.
+
+Gate 3, the run dicts (seeds the gates read):
+  heldout.build_run equals label.run_dict, types included, on seeds 1, 2 and 81 to 100 (22 seeds).
+  on 81 to 100 its t0, agent_start, timeline, created, neighbors and stop_at_ms equal evidence/20's synthetic_run with donor 1 + (seed - 121) % 20.
+  the JSON round trip returns every one of the 22 dicts exactly, and HeldOutEngine leaves port.Engine's attribute set.
+
+Gate 4, the bridge to evidence/20: the five baselines as deciders on the port, on evidence/18's shared stream trickle:s6b10p043, seeds 1 to 20 x 5 replicates (early-record delay and polls per run):
+  s12b3p695   delay 13934.615000 ms (bound_cells.csv fix3.695 13934.615000)  polls 256.090000 (256.090000)  same
+  s12b6p0     delay 21047.826333 ms (bound_cells.csv fix6.0 21047.826333)  polls 159.250000 (159.250000)  same
+  s12b10p043  delay 30636.847373 ms (bound_cells.csv fix10.043 30636.847373)  polls 95.780000 (95.780000)  same
+  s12t37r     delay 18949.062833 ms (bound_cells.csv T37r 18949.062833)  polls 166.130000 (166.130000)  same
+  s12f        delay 16665.0 ms (fpin.txt pinned F 16665.0)  polls 182.07 (182.07)  same
+  All five equal evidence/20's gate 1 to the printed digits: the decider path of the port is the rule path evidence/20 predicted with, for these five, on that stream.  The prediction below uses the scoring's pair streams instead.
+
+Gate 5, the scoring's own rows through the held-out path (JSON-decoded run dict, HeldOutEngine, heldout.one_run), every simulated column as the string the scoring wrote:
+  dry seeds   1 to   2 x  2 streams  s12b3p695      4 rows equal to ../23/eval_dry.csv const3.695
+  dry seeds   1 to   2 x  2 streams  s12b6p0        4 rows equal to ../23/eval_dry.csv const6.000
+  dry seeds   1 to   2 x  2 streams  s12b10p043     4 rows equal to ../23/eval_dry.csv const10.043
+  dry seeds   1 to   2 x  2 streams  s12f           4 rows equal to ../23/eval_dry.csv F
+  dry seeds   1 to   2 x  2 streams  s12m           4 rows equal to v2_rows.csv M_v2_full
+  dry seeds   1 to   2 x  2 streams  s12f-member    4 rows equal to ../23/eval_dry.csv F
+  sel seeds  81 to 100 x 40 streams  s12b3p695    800 rows equal to ../23/eval.csv const3.695
+  sel seeds  81 to 100 x 40 streams  s12b6p0      800 rows equal to ../23/eval.csv const6.000
+  sel seeds  81 to 100 x 40 streams  s12b10p043   800 rows equal to ../23/eval.csv const10.043
+  sel seeds  81 to 100 x 40 streams  s12f         800 rows equal to ../23/eval.csv F
+  sel seeds  81 to 100 x 40 streams  s12m         800 rows equal to v2_rows.csv M_v2_full
+  sel seeds  81 to 100 x 40 streams  s12f-member  800 rows equal to ../23/eval.csv F
+  mean score over seeds 81 to 100 x 40 streams, against the printed line (eval24.txt; ../26/verify/resim.log for M_v2_full):
+    s12b3p695   40811.181  (printed const3.695 40811.181)
+    s12b6p0     37035.920  (printed const6.000 37035.920)
+    s12b10p043  39855.665  (printed const10.043 39855.665)
+    s12f        36150.829  (printed F 36150.829)
+    s12m        32694.582  (printed M_v2_full 32694.582)
+    s12f-member 36150.829  (printed F 36150.829)
+
+Every guard and comparison above, shown refusing a mutated input:
+  port.Engine on a seed-121 dict           FIRES: port.Engine: seeds above 100 are reserved for measuring and may not be used by anything on the learning side; 
+  HeldOutEngine on 121, not armed          FIRES: HeldOutEngine: seed 121 refused (held-out armed: False)
+  build_run(121), not armed                FIRES: build_run: seed 121 refused (held-out armed: False)
+  HeldOutEngine on 101                     FIRES: HeldOutEngine: seed 101 refused (held-out armed: False)
+  gate 5 compare, one poll moved           FIRES: mutated: ('const3.695', 81, 0) column polls: '258' against the scoring's '257'
+  gate 3 round trip, a tuple made a list   FIRES: run['created'][0]: list against tuple
+  an output file that exists               FIRES: [Errno 17] File exists: '/home/lab_shared/wt/semindex-ev25/docs/wayfinder/semindex-stage2/evidence/25/predict.
+All gates passed.
+L rows predict_l.csv: 24 check runs equal to v2_rows.csv's L_v2 rows in every simulated column, 1600 held-out rows complete; input, model and code digests as expected
+
+PREDICTION for seeds 121 to 160, p 0.2, w0, the s6 outage shape, 40 streams of 40 single runs (from predict_rows.csv and predict_l.csv):
+  stage       | delay s median [band] min..max          | polls median [band] min..max              | censored share median min..max
+  s12b3p695   |  13.578 [ 12.763.. 14.392] 13.210..14.013 | 256.45 [241.06..271.84] 256.10..256.88 | 0.000 0.000..0.000
+  s12b6p0     |  19.763 [ 18.577.. 20.949] 19.121..20.856 | 159.53 [149.95..169.10] 159.35..159.80 | 0.000 0.000..0.001
+  s12b10p043  |  29.575 [ 27.801.. 31.350] 28.405..30.946 |  96.00 [ 90.24..101.76]  95.53.. 96.60 | 0.003 0.000..0.010
+  s12t37r     |  18.231 [ 17.137.. 19.325] 17.360..19.100 | 165.88 [155.92..175.83] 164.47..166.93 | 0.000 0.000..0.001
+  s12f        |  16.639 [ 15.641.. 17.638] 16.085..17.369 | 180.85 [170.00..191.70] 179.72..182.10 | 0.000 0.000..0.000
+  s12m        |  17.815 [ 16.746.. 18.884] 17.214..18.423 | 137.35 [129.11..145.59] 136.28..138.38 | 0.001 0.000..0.005
+  s12l        |  17.434 [ 16.388.. 18.480] 17.026..17.940 | 141.00 [132.54..149.46] 139.95..142.03 | 0.001 0.000..0.006
+  the band is the median times 1 -+ 6 %.
+
+Gain against the three-arm log-log frontier, 2000 resamples of the 40 seeds with default_rng(20261128), seed number as the unit:
+             gain %   [95 % interval]     half width | streams seen / not seen / reversed / no line | predicted word (of N streams) | dropped resamples
+  s12t37r     +4.31 %  [ -0.46 ..  +9.29]  4.89 pp | 16 / 24 /  0 /  0 | not-seen  (40 streams) | 0 of 80000
+  s12f        +7.30 %  [ +2.88 .. +11.12]  4.30 pp | 34 /  6 /  0 /  0 | seen      (40 streams) | 0 of 80000
+  s12m       +19.78 %  [+16.07 .. +23.52]  3.64 pp | 40 /  0 /  0 /  0 | seen      (40 streams) | 0 of 80000
+  s12l       +19.99 %  [+16.23 .. +23.44]  3.62 pp | 40 /  0 /  0 /  0 | seen      (40 streams) | 0 of 80000
+  M minus L   +0.18 pp [ -3.07 ..  +3.34]  3.40 pp |  1 / 39 /  0 /  0 | not-seen  (40 streams) | 0 of 80000
+  each column is the median over the 40 streams taken separately, so a printed half width is not half the difference of the printed ends (evidence/20's own convention).
+
+The five baselines against evidence/20's prediction for the same seeds (its engine: evidence/18's bound.sim on the shared stream; printed, not a gate):
+  s12b3p695   delay  13.578 s (ev20  13.908,  -2.4 %)  polls 256.45 (ev20 256.68,  -0.1 %)
+  s12b6p0     delay  19.763 s (ev20  20.386,  -3.1 %)  polls 159.53 (ev20 159.75,  -0.1 %)
+  s12b10p043  delay  29.575 s (ev20  30.437,  -2.8 %)  polls  96.00 (ev20  96.08,  -0.1 %)
+  s12t37r     delay  18.231 s (ev20  18.517,  -1.5 %)  polls 165.88 (ev20 165.01,  +0.5 %)
+  s12f        delay  16.639 s (ev20  17.047,  -2.4 %)  polls 180.85 (ev20 180.95,  -0.1 %)

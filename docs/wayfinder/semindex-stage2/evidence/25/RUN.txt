@@ -1,0 +1,122 @@
+How the 280 runs of this step were run (MAIN12_RUN.md steps 0 to 6), as evidence/20's RUN.txt records main10's.
+
+Checkout and commits (first line of /home/lab_shared/t25rec-s12/sweep.log, verbatim):
+  == commit c31aa492c2def58067c40271bee7d87c132547d2 dirty=0 src-equal-to c333655a52f52a36b0eb4ae3a56c0970317b9e9d recefore 25ad4e94c55e006bdc8103de7c3edff3b6aba83c dirty=0 start 2026-12-01T14:16:29+09:00
+  - run checkout: /home/lab_shared/wt/semindex-main12, detached at c31aa49 (the docs commit after the
+    predicted values 0cf3e52; c31aa49 changes only main12.sh's busy check and MAIN12_RUN.md step 0).
+  - its src is byte-equal to c333655 (main12.sh refuses otherwise); recefore at 25ad4e9, no change.
+Finish (last line of the log, verbatim):
+  == main12 sweep finished 2026-12-02T02:41:09+09:00
+
+Command (step 4), from the run checkout:
+  LDIR=/home/lab_shared/wt/semindex-main12/docs/wayfinder/semindex-stage2/evidence/25
+  mkdir -p /home/lab_shared/t25rec-s12
+  sudo bash $LDIR/main12.sh sweep 2>&1 | tee -a /home/lab_shared/t25rec-s12/sweep.log
+  started under setsid nohup, so the sweep did not depend on the starting terminal.
+
+Order: seeds 121 to 160 outer; within each seed the seven stages in this order:
+  s12b3p695 s12b6p0 s12b10p043 s12t37r s12f s12m s12l
+Outcome, counted from sweep.log:
+  - 280 lines "== exit", all 280 "== exit 0".
+  - 280 lines "p=0.2 seed=... rc=0 ... valid=True flags=0"; no run flagged, so no seed is dropped.
+  - wall time per run 157.6 s to 159.6 s, mean 158.1 s, 44277 s in all; 12 h 24 min 40 s from start to finish.
+  - no "stashed stale record dir" line: every (stage, seed) ran once, no <seed>.attempt-N directory exists.
+Record directories (one per decider run, 80 in all):
+  /home/lab_shared/t25rec-s12/s12m/<seed>/h0..h4.jsonl                       (recorder)
+  /home/lab_shared/t25rec-s12/s12l/<seed>/h0..h4.jsonl, h0..h4.lclient.json  (recorder, client counters)
+Store: /home/lab_shared/semindex-eval/<stage>/p0.2/<seed>/, each with its DONE marker (evalrun's own).
+
+L's server (steps 2 and 3, lrun.sh push / start / forward / probe, run before the sweep):
+  - host hpc-debian, GPU, ROOT /tmp/ev25-l laid out by lrun.sh push.
+  - interpreter: /tmp/ev25-l/.venv -> /home/yamakawa/Development/semindex-learn/.venv,
+    Python 3.13.5, torch 2.15.0+cu132, transformers 5.24.0, peft 0.22.0 (seam.md 17.3: this is the
+    measurement of hpc-debian that spec.md leaves here).
+  - adapter: /tmp/ev25-l/adapters/L_v2 -> /home/yamakawa/Development/semindex-learn/retrain_v2/adapters_v2/r2/ep1
+  - code: /tmp/ev25-l/repo is a plain file copy of docs/ and src/, not a git checkout; all 173 *.py and
+    *.json files under it equal `git archive c31aa492 docs src` (sha256, checked read-only on hpc-debian
+    on 2026-12-02 and recorded in evidence/27/RUN.txt, which is not on this branch: it is on branch
+    docs/stage2-evidence-27, commit 42daf5d; other files such as *.md were not compared).
+  - store: /tmp/ev25-l/store resolves to /home/yamakawa/Development/semindex-learn/store (same
+    evidence/27/RUN.txt).
+  - the server's READY line for the sweep (t25/lserver.log on hpc-debian), verbatim:
+    {"ev": "ready", "adapter": "3ded059247b83f8b608b06421da45e85941673be2b6a3f042c594773817b8cd8 45be60ca6be4a9cb354003610650842ad1098dda0ff1a1b76087bdcd30fb2bfc", "code_digests": 7, "versions": {"torch": "2.15.0+cu132", "transformers": "5.24.0", "peft": "0.22.0"}, "cold_ms": 381.06247689574957, "warm_ms": 74.34558495879173, "pid": 1770463, "stub": false, "repeat_logits": [29.625, 28.375, 27.625]}
+    the adapter digests are L_v2's (lserver refuses to start otherwise) and the repeat triple equals
+    l_v2_triple.txt's.
+  - the socket /home/lab_shared/t25sock/l.sock on the shared file system, reached through the relay
+    (seam.md 8.4); main12.sh probed it through the forward before each s12l run: 40 probe lines in
+    sweep.log, all "ready": true.
+  - stopped after the sweep (step 5, bash $LDIR/lrun.sh stop, rc 0); the server's last line:
+    {"ev": "stop", "served": 6290, "errors": 0, "queued": 0, "reads": 6290, "ties": 427}
+    ana.py reads `served` from this very line of this file (read_served, a regex on '{"ev": "stop"'
+    ... '"served": N'), so editing the line changes or stops the step-4 rebuild.
+  - one other job touched hpc-debian while the server was up: a CPU timing test of the untuned
+    model, about 23 s near 14:28 on 2026-12-01, stopped at the user's word because it could slow the
+    server; it ran during seed 121's s12f run, before the first s12l run, and used no GPU.
+  - nothing else used the GPU while the server was up: the next GPU job (an untuned-model trial
+    outside this step) started at 2026-12-02T02:42:11+09:00, after the stop and after the card showed
+    no compute process.
+
+========================================================================
+Analysis half (2026-12-03): checks.sh, evalagg, perrun.py, ana.py, in this order
+========================================================================
+Worktree /home/lab_shared/wt/semindex-ev25, branch docs/stage2-evidence-25, at
+c31aa492c2def58067c40271bee7d87c132547d2: the commit the sweep ran from, in another worktree than the
+sweep's /home/lab_shared/wt/semindex-main12. Interpreter = the cefore-semindex checkout's venv; no
+bytecode written. Every command below runs from this directory unless marked.
+
+W=/home/lab_shared/wt/semindex-ev25
+PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
+B=<session scratch of the analysis; not kept>
+mkdir -p $B    # the loop in step 2 writes $B/agg_<stage>.log; evalagg makes only its --out directory
+export PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR=$B/mpl
+# PYTHONPATH=$W/src comes first everywhere: the venv's installed semindex resolves to
+# /home/lab_shared/cefore-semindex/src, another checkout, so without it the scripts would import the
+# wrong package. `python -I` cannot be used for the same reason, since it drops PYTHONPATH.
+
+1. arms.py on all 280 runs and parity.py on the 80 decider runs (spec.md pass lines 1 and 2)
+  bash checks.sh checks      # checks.sh's usage form with OUT = this directory's checks/
+  # 2026-12-03, between 01:56 and 01:59 JST, 32.6 s wall. The recorded run was a session-scratch copy
+  # of this script that differed only in how it found W and this directory (hard-coded paths), with
+  # its OUT in session scratch. checks.sh was then written here (01:59:46) and run once more into
+  # another scratch OUT; `diff -r` against the first OUT was empty, and the first OUT was copied to
+  # checks/ at 02:00:21, which is why every file under checks/ carries that mtime.
+  # checks/index.tsv: 360 lines (280 arms, 80 parity), all rc 0, all last lines PASS.
+  # checks.sh empties OUT/index.tsv when it starts, so a repeat goes to another OUT and is compared
+  # with checks/ afterwards; rerunning it onto checks/ would overwrite the record that ana.py reads.
+
+2. evalagg, one call per stage
+  for st in s12b3p695 s12b6p0 s12b10p043 s12t37r s12f s12m s12l; do
+    PYTHONPATH=$W/src $PY -B -m semindex.evalagg --store /home/lab_shared/semindex-eval \
+      --stage $st --out $B/agg/$st > $B/agg_$st.log 2>&1
+  done
+  # not timed (started before the analysis agent began); finished by 2026-12-03T02:08 JST. All seven
+  # logs empty; every agg/<stage>/polls.csv holds 321 lines (40 runs x 8 directed pairs, plus header).
+  # The evalagg output lives in session scratch and is not kept here: rebuild it with this loop.
+
+3. perrun.py
+  AGG=$B/agg PYTHONPATH=$W/src:../05:../07 $PY -B perrun.py
+  # first run 2026-12-03T02:08:42 to 02:08:46, 4.651 s wall (pool of 3 workers); perrun.csv, 280 rows.
+  # stderr: dirs=40 done=40 for all seven stages; every sanity counter 0 (exact_maxerr,
+  # censor_disagree, missing_in_discovery, runs_without_discovery_rows, stored_without_learn,
+  # reply_before_any_poll, neg_fetch); runs whose discovery 4-hop sums differ from attrib's: 0;
+  # sched_regen_diff, head_missing_disc, all_missing_disc all 0 over the 280 runs.
+  # hop_gap_outside_window (an evidence/09 counter no pass line reads) sums to 4467 here, against
+  # 2272 summed the same way over ../20/perrun.csv's 200 rows; not investigated.
+  # rerun six more times on the same AGG (four before the review-fix round: one at once, three after
+  # docstring-only edits; two after it, 03:19:15 and 03:19:20): perrun.csv byte-equal (cmp) to the
+  # first run every time. perrun.py was not edited in the fix round.
+
+4. ana.py
+  PYTHONPATH=$W/src $PY -B ana.py > /dev/null
+  # STORE and RECDIR take their defaults (/home/lab_shared/semindex-eval, /home/lab_shared/t25rec-s12).
+  # Writes results.csv and results.md. Before any measured number it checks its predicted constants
+  # against predict_report.txt (12 rows, all equal) and its evidence/20 constants against a fresh
+  # computation from ../20/perrun.csv (all equal); a mismatch stops it.
+  # final version run twice, 2026-12-03T03:19:25 to 03:19:26 (1.103 s wall) and 03:19:26 to 03:19:27
+  # (1.037 s wall): results.md and results.csv byte-equal (cmp); results.csv 894 data rows.
+  # Against the pre-review draft's results.csv, keyed on (line, stage, metric): 0 rows removed, 14
+  # added, 3 changed, and the 3 changes are only the word spelling not-seen -> not seen. No number moved.
+
+Afterwards: uvx ruff@0.17.2 check ana.py perrun.py clean, then .ruff_cache removed; no __pycache__
+under evidence/05, 07, 09, 20 or 25; none of evidence/25's frozen files in git status.
+README.md is written by hand out of results.md and is produced by no script.

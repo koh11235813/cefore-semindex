@@ -1,0 +1,56 @@
+== mean score_ms over 800 runs
+  const3.695   40811.181
+  const6.000   37035.920
+  const10.043  39855.665
+  F            36150.829
+  L_orig(b)    37210.550
+  M_orig(a)    35858.943
+  M_v2_full    32694.582
+  M_v2_stat    33498.250
+  M_v2_logs    35621.670
+  L_v2         32785.105
+
+== ticket 12 form: gain per stream over 20 seeds, rng 20261128, median over 40 streams
+  F                  median   +6.45  [ +0.89..+11.84]  streams {'seen': 22, 'not-seen': 18, 'reversed': 0, 'no line': 0}  dropped 0
+  M_orig(a)          median   +5.53  [ -0.90..+10.91]  streams {'seen': 19, 'not-seen': 21, 'reversed': 0, 'no line': 0}  dropped 0
+  L_orig(b)          median   -0.27  [ -6.87.. +5.69]  streams {'seen': 0, 'not-seen': 37, 'reversed': 3, 'no line': 0}  dropped 0
+  M_v2_logs          median   +7.68  [ +1.92..+12.87]  streams {'seen': 30, 'not-seen': 10, 'reversed': 0, 'no line': 0}  dropped 0
+  M_v2_stat          median  +16.12  [+11.50..+21.09]  streams {'seen': 40, 'not-seen': 0, 'reversed': 0, 'no line': 0}  dropped 0
+  M_v2_full          median  +19.31  [+14.33..+24.38]  streams {'seen': 40, 'not-seen': 0, 'reversed': 0, 'no line': 0}  dropped 0
+  L_v2               median  +19.32  [+14.73..+23.63]  streams {'seen': 40, 'not-seen': 0, 'reversed': 0, 'no line': 0}  dropped 0
+  M_v2_full - L_v2   median   +0.36  [ -3.93.. +4.44]  streams {'seen': 1, 'not-seen': 38, 'reversed': 1, 'no line': 0}  dropped 0
+  L_v2 - M_orig(a)   median  +14.19  [ +9.16..+18.70]  streams {'seen': 40, 'not-seen': 0, 'reversed': 0, 'no line': 0}  dropped 0
+
+== pooled form (40 streams summed per seed), as agy's REPORT
+  rng 20261122 F           +6.31% [ +4.09,  +8.57] kept 2000
+  rng 20261122 M_orig(a)   +5.46% [ +3.17,  +7.68] kept 2000
+  rng 20261122 L_orig(b)   -0.58% [ -3.14,  +1.87] kept 2000
+  rng 20261122 M_v2_logs   +7.17% [ +4.30,  +9.76] kept 2000
+  rng 20261122 M_v2_stat  +16.28% [+13.97, +18.51] kept 2000
+  rng 20261122 M_v2_full  +19.50% [+17.26, +21.81] kept 2000
+  rng 20261122 L_v2       +19.24% [+16.99, +21.31] kept 2000
+  rng 20261128 F           +6.31% [ +4.19,  +8.62] kept 2000
+  rng 20261128 M_orig(a)   +5.46% [ +3.20,  +7.83] kept 2000
+  rng 20261128 L_orig(b)   -0.58% [ -3.17,  +1.74] kept 2000
+  rng 20261128 M_v2_logs   +7.17% [ +4.41,  +9.71] kept 2000
+  rng 20261128 M_v2_stat  +16.28% [+14.16, +18.52] kept 2000
+  rng 20261128 M_v2_full  +19.50% [+17.33, +21.74] kept 2000
+  rng 20261128 L_v2       +19.24% [+17.15, +21.27] kept 2000
+
+== paired per-seed score diffs (mean of 40 streams per seed)
+  rng 20261122 M_v2_full - F           -3456.247 [ -3937.085,  -2990.899] a lower in 20/20
+  rng 20261122 L_v2 - F                -3365.724 [ -3768.302,  -2916.198] a lower in 20/20
+  rng 20261122 L_v2 - L_orig(b)        -4425.445 [ -4917.090,  -3920.248] a lower in 20/20
+  rng 20261122 M_v2_full - M_orig(a)   -3164.361 [ -3632.840,  -2725.457] a lower in 20/20
+  rng 20261122 L_v2 - M_orig(a)        -3073.838 [ -3535.820,  -2653.034] a lower in 20/20
+  rng 20261122 M_v2_stat - F           -2652.579 [ -3190.063,  -2106.250] a lower in 20/20
+  rng 20261122 M_v2_logs - F            -529.159 [  -985.008,    -56.086] a lower in 15/20
+  rng 20261122 L_v2 - M_v2_full          +90.523 [  -145.099,   +361.367] a lower in 9/20
+  rng 20261128 M_v2_full - F           -3456.247 [ -3954.686,  -2988.024] a lower in 20/20
+  rng 20261128 L_v2 - F                -3365.724 [ -3778.185,  -2920.943] a lower in 20/20
+  rng 20261128 L_v2 - L_orig(b)        -4425.445 [ -4913.805,  -3935.907] a lower in 20/20
+  rng 20261128 M_v2_full - M_orig(a)   -3164.361 [ -3618.702,  -2723.069] a lower in 20/20
+  rng 20261128 L_v2 - M_orig(a)        -3073.838 [ -3534.768,  -2669.722] a lower in 20/20
+  rng 20261128 M_v2_stat - F           -2652.579 [ -3214.536,  -2106.783] a lower in 20/20
+  rng 20261128 M_v2_logs - F            -529.159 [  -992.382,    -64.574] a lower in 15/20
+  rng 20261128 L_v2 - M_v2_full          +90.523 [  -150.606,   +340.410] a lower in 9/20

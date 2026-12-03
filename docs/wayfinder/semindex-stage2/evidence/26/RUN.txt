@@ -1,0 +1,187 @@
+evidence/26 -- 4つの新しい決め方の再学習、ただし数を見る前に凍めた段取りは無い
+2026-11-30.  このRUN.txtは3つに分かれる: 1節はagyが単独で行った再学習（作業者はコマンドを
+実行していない、報告とファイルの中身から読み取った記録）、2節はagyの報告後に作業者が行った
+確かめ（verify/の中身、このRUN.txtを書く作業の前から存在していた）、3節はこのチケット13・
+evidence/26の文書を書くに当たって同じ作業者がその場で追加で行った確かめである。コマンド行
+そのものが保存されていない箇所は、そう書く。
+
+========================================================================
+1. AGYの再学習（作業者は実行していない。REPORT.mdとファイルのmtimeから読み取った記録）
+========================================================================
+場所: /home/lab_shared/semindex-learn/retrain_v2 (local) と
+      hpc-debian:~/Development/semindex-learn/retrain_v2 (remote)
+報告: REPORT.md（16:05 JST にメッセージで届いた）
+
+evidence/26直下のagyのファイルのmtime（ls -la --time-style=... 相当、作業者が2026-11-30の
+このRUN.txt作成時に確認）は次の順で並ぶ。最初が13:38、最後が16:05である。
+13:36 は retrain_v2 の親ディレクトリの mtime で、5節に記す。
+  13:38  prep_data.py
+  13:39  feat_v2.py
+  13:40  m_v2_decider.py / train_m_v2.py
+  13:43  eval_harness.py
+  13:45  gen_dagger.py / opt_m_direct.py
+  13:57  prep_l_data.py
+  13:58  eval_l_v2.py
+  14:06  m_direct_stat.npz / m_r1_full_128.npz
+  14:07  collect_l_dagger.py / train_m_logs.py
+  14:08  audit_retrain.py / final_analyze.py / m_logs_v2.npz
+  14:09  eval_m_v2_full.csv / eval_m_v2_logs.csv / eval_m_v2_stat.csv
+  15:07  tune_l_v2.py
+  16:04  eval_l_v2.csv / adapter_l_v2/adapter_config.json
+  16:05  REPORT.md
+
+REPORT.mdが書く4つの決め方（M_v2_full, M_v2_stat, M_v2_logs, L_v2）、学習・選びに使った
+seed（学習1〜70、選び71〜80）、評価の点（seed 81〜100、800本）は、README.mdの表に転記した。
+作業者はREPORT.mdの数そのものを計算し直していない。再計算した範囲は2節・3節に書く。
+
+========================================================================
+2. 作業者による確かめ（verify/、このRUN.txt作成より前に存在していたファイル）
+========================================================================
+verify/の6つのファイルのmtimeは21:44〜22:01 JSTで、agyの報告（16:05）より後、このRUN.txt
+を書く作業（22:05〜22:07、3節）よりわずかに前である。
+  21:44  verify/resim.py
+  21:45  verify/gain.py / verify/resim.log
+  21:46  verify/gain.txt
+  21:51  verify/l_spot.csv
+  22:01  verify/l_spot.log
+
+2.1 verify/resim.py -- 設定の入口とCPU 3模型の再現                        (21:45)
+  コードの作り: resim.pyはsys.argv[1]を出力先ディレクトリとして受け取り、
+  /home/lab_shared/semindex-learn/retrain_v2 の eval_harness.py と m_v2_decider.py を
+  import し、../22/port.py を通した replay で F・固定6.0秒・M_v2_full・M_v2_stat・
+  M_v2_logsの5つをseed 81〜100・stream 0〜39（800本）で動かし直す。実際に使った出力先
+  ディレクトリの値はresim.logに印字されておらず、保存されていない。
+
+  resim.logの全文（4行）:
+    repo root used: /home/lab_shared/wt/semindex-ev25 port file: .../evidence/22/port.py
+    gate F 36150.829 const6 37035.920 (8s)
+    M_v2_full rows 800 old 800 differing 0 mean 32694.582 (27s) maxdiff {}
+    M_v2_stat rows 800 old 800 differing 0 mean 33498.250 (12s) maxdiff {}
+    M_v2_logs rows 800 old 800 differing 0 mean 35621.670 (11s) maxdiff {}
+
+  意味: 1行目はrepoのrootとport.pyの場所の確認。2行目の「gate」はF・固定6.0秒の値が
+  evidence/23・24と同じ36150.829/37035.920であることを確かめた門で、違えばresim.py自身が
+  "GATE FAILED"で止まる作りである（resim.pyの13〜14行目）。3〜5行目は、agyの3つのCPU模型
+  （重みファイルとagy自身のeval_harness.py・m_v2_decider.py）をこのrepoのreplayで動かし
+  直した800行が、agyのeval_m_v2_*.csvの800行と全列（score_msを含む14列）で1件も違わない
+  ことを示す。これは決め方の仕組みそのものを別の実装で確かめた再現ではない。agy自身の
+  コードと重みが、このrepoのreplayの上で、agy自身が出したCSVと同じ値を出すことの確かめ
+  である。
+
+2.2 verify/gain.py -- 得の%とbootstrap区間の再現                          (21:45〜21:46)
+  コードの作り: gain.pyは引数を取らない。evidence/23のeval.csv・evidence/24のeval24.csv・
+  retrain_v2のeval_*.csvから直接読み込む。コマンド行は保存されていないが、引数が無いので
+  `python3 gain.py > gain.txt` の形で間違いない。
+  内容: gain.txtの3つの節（800本の平均点、ticket 12の形の得の中央値、pairedのbootstrap差）
+  をREADME.mdの表に転記した。rng 20261122（agyのREPORT.mdと同じ種）とrng 20261128
+  （ticket 12の種）の両方を出し、点の値はどちらでも同じで区間の幅だけがわずかに動く。
+
+2.3 verify/l_spot.csv, l_spot.log -- L_v2のGPU再現（4/800行）              (21:51〜22:01)
+  hpc-debian上でeval_l_v2.py（--adapter, --name, --seeds, --streams, --workersの5つの
+  引数を取る作り、eval_l_v2.py 100〜107行）を動かしたログとCSVだが、実際に渡した引数の
+  値はl_spot.log・l_spot.csvのどちらにも記録されておらず、保存されていない。出力から
+  読み取れる範囲は次のとおり。
+    [L_v2] 4 runs in 30.6s (workers=2): score=33312.236 polls=141.750 delay=18528.283
+    cens=0.0000 ties=0.0555 arms=[0.393, 0.195, 0.412]
+    Saved /tmp/ev25-v2verify/l_spot.csv
+  score=33312.236はこの4本だけの平均であり、見出しの数（32785.105、800本の平均）とは
+  別の値である。l_spot.csvの4行（seed 81 stream 0・1、seed 100 stream 0・1）は、
+  eval_l_v2.csvの2・3・762・763行目と、score_msを含む全列で一致する（下のとおり突き合わせ
+  済み）。
+    l_spot.csv: score_ms = 35279.64336530203, 33991.10548793281,
+                31001.27569231744, 32976.917610563585
+    eval_l_v2.csv (2,3,762,763行目): 同じ4つの値
+
+========================================================================
+3. このチケット13の文書を書くに当たって作業者が追加で行った確かめ (2026-11-30 22:05〜22:07 JST)
+========================================================================
+cwdは /home/lab_shared/semindex-learn/retrain_v2 だが、下の3.1〜3.3はすべて
+docs/wayfinder/semindex-stage2/evidence/26 （/home/lab_shared 配下の読み取り専用コピー、
+/home/lab_shared/semindex-learn は触っていない）を対象にしている。
+
+3.1 evidence/26の直下のファイルが inventory_local.txt のsha256と一致すること
+  cd .../evidence/26
+  find . -type f ! -path './verify/*' -exec sha256sum {} \; | sort -k2 > <scratch>/mine_full.txt
+                               25行（23個のファイル + inventory_local.txt自身 +
+                               inventory_hpc.txt自身）
+  awk '{print $1}' <scratch>/mine_full.txt | sort > <scratch>/mine_hashes.txt
+  tail -n +2 inventory_local.txt | awk '{print $1}' | sort > <scratch>/inv_hashes.txt
+  comm -23 <scratch>/mine_hashes.txt <scratch>/inv_hashes.txt
+                               2行だけ出力: inventory_local.txt自身とinventory_hpc.txt
+                               自身のhash（inventory_local.txtは自分自身のhashを載せない
+                               ので当然の2件）。
+  結果: 評価対象の23ファイル全部のhashがinventory_local.txtの中に見つかった。すなわち
+  evidence/26にコピーされたagyのファイルは、2026-11-30T22:01:41+09:00時点のlocalの
+  retrain_v2ディレクトリの対応するファイルとbyteで一致する。
+
+3.2 localとhpc-debianの共通ファイルが21個あり、全部一致すること（inventory_hpc.txtの
+    時点、2026-11-30T22:01:41+09:00）
+  tail -n +2 inventory_local.txt | （パスをhashとbasenameに正規化） > <scratch>/local_base.txt
+  tail -n +2 inventory_hpc.txt   | （同様）                         > <scratch>/hpc_base.txt
+  comm -12 <(basenameの集合、local) <(basenameの集合、hpc) | wc -l
+                               21
+  join（basenameをキーに、localのhashとhpcのhashを並べる）
+  awk '$2==$3{c++} END{print c, "of", NR}'
+                               21 of 21
+  結果: localの29行・hpcの42行のうち、同じbasenameを持つファイルが21個あり（台本12本、
+  重みとデータの.npz 7本、eval_l_v2.csv、dagger_r1_p04.jsonl.gz）、その21個は全部localとhpcでhashが一致する。
+  一致しなかった行は無い。
+
+3.3 adapter_l_v2/adapter_config.json のsha256が、作業者が手元の adapter_l_v2_best で取った値と一致すること
+  sha256sum adapter_l_v2/adapter_config.json
+                               3ded059247b83f8b608b06421da45e85941673be2b6a3f042c594773817b8cd8
+                               一致。adapter_model.safetensorsはevidence/26にコピーされて
+                               おらず（adapter_config.jsonのみ、1399 byte）、そのhashは
+                               3.1・3.2のinventoryの一致を通じて確かめた。
+                               /home/lab_shared/semindex-learn 配下のファイルそのものは
+                               このRUN.txt作成作業では開いていない。
+
+3.4 eval_l_v2.csvの該当4行がl_spot.csvと一致することの突き合わせ（2.3の裏取り）
+  grep -n "L_v2,81,0\|L_v2,81,1\|L_v2,100,0\|L_v2,100,1" eval_l_v2.csv
+                               2:L_v2,81,0,...,35279.64336530203,...
+                               3:L_v2,81,1,...,33991.10548793281,...
+                               762:L_v2,100,0,...,31001.27569231744,...
+                               763:L_v2,100,1,...,32976.917610563585,...
+  l_spot.csvの4行のscore_msと1件ずつ比べ、4/4一致。
+
+========================================================================
+4. HYGIENE
+========================================================================
+  find . -maxdepth 1 -type f -printf '%TH:%TM  %f\n' | sort | grep -v inventory
+                               3節に転記したmtimeの表そのもの
+  本RUN.txt・README.md・tickets/13-retrain-v2.mdの3ファイルは、この repository の文書の
+  書き方の決まり（使わない記号と言い回し、決め方を1字や2字の略号だけで呼ばない事）を
+  python3のreで検査し、出力が無いことを確認した。
+  下書きの subagent はgitコマンドを1つも実行していない。/home/lab_shared/semindex-learnへの
+  書き込みも行っていない。seed 121〜160の行・ファイルは、2節・3節のどちらでも開いていない。
+
+========================================================================
+5. 分かっていないこと・食い残し
+========================================================================
+  - agyの作業の始まりの時刻: 13:36 は retrain_v2 の親ディレクトリの mtime で、
+    evidence/26 に残るagyのファイルで最も早いものは prep_data.py の 13:38 である。
+  - 2.1・2.2・2.3 で作業者が実際に打ったコマンド（ログには残っていないので、ここに書く）。
+    SP は作業者の scratchpad の v2verify ディレクトリ。
+      2.1  cd $SP/resim-m && env PYTHONDONTWRITEBYTECODE=1 \
+             PYTHONPATH=/home/lab_shared/wt/semindex-ev25/src \
+             /home/lab_shared/cefore-semindex/.venv/bin/python3 -B resim.py $SP/resim-m
+      2.2  cd $SP/gain && /home/lab_shared/cefore-semindex/.venv/bin/python3 -B -I gain.py
+      2.3  （hpc-debian、GPU が空いている事を nvidia-smi で確かめてから）
+           cd ~/Development/semindex-learn && env PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 \
+             STORE=$PWD/store PYTHONPATH=$PWD/repo/src ./.venv/bin/python -B \
+             retrain_v2/eval_l_v2.py --adapter $PWD/retrain_v2/adapters_v2/r2/ep1 --name L_v2 \
+             --seeds 81,100 --streams 0,1 --workers 2 --out-csv /tmp/ev25-v2verify/l_spot.csv
+  - verify/l_spot.log の mtime 22:01 は、作業者が hpc-debian から scp で写した時刻である
+    （scp に -p を付けなかった）。走らせたのは 21:51 で、l_spot.csv の mtime と同じ。
+  - REPORT.mdのみに書かれた数（seed 71〜80の開発途中の表、腕の選び方の割合とタイ率、
+    feat_v2のノード名入れ替えに対する不変性、既存decider.pyとの互換性の主張）は、本RUN.txt
+    のどの節でも再計算していない。README.mdの「確かめていないこと」節に分けて書いた。
+  - audit_retrain.py自身の実行結果（標準出力）は保存されておらず、作業者はコードが
+    check_allowed_seedsを呼ぶ作りであることだけを確認した。
+
+本RUN.txtとREADME.md・tickets/13-retrain-v2.mdは、作業者（claude-main）が2026-11-30 22:07 JSTに
+subagent に下書きさせ、作業者が元のファイルと照らして直した（共通ファイルの並び、hpc にしか無い
+ファイル、src の欄を数えた事、区間の読み方、コマンド行）。下書きの時に読んだファイルは evidence/26 配下のREPORT.md・各.py・各.csv・adapter_l_v2/
+adapter_config.json・inventory_local.txt・inventory_hpc.txt・verify/以下の6ファイルと、
+docs/wayfinder/semindex-stage2/tickets/11-ml-from-logs.md・12-three-way-comparison.md・
+evidence/24/README.md・RUN.txt（書式の見本として）である。

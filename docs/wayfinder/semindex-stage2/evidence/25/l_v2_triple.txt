@@ -1,0 +1,4 @@
+adapter_config.json sha256 3ded059247b83f8b608b06421da45e85941673be2b6a3f042c594773817b8cd8
+adapter_model.safetensors sha256 45be60ca6be4a9cb354003610650842ad1098dda0ff1a1b76087bdcd30fb2bfc
+prompt tokens 496, two passes equal
+triple L_v2 seed 71 k 72 [29.625, 28.375, 27.625]

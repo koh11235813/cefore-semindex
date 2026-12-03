@@ -1,0 +1,6 @@
+Loading weights:   0%|          | 0/1951 [00:00<?, ?it/s]Loading weights:   0%|          | 0/1951 [00:00<?, ?it/s]Loading weights:  35%|███▌      | 689/1951 [00:00<00:00, 6887.53it/s]Loading weights:  35%|███▍      | 681/1951 [00:00<00:00, 6764.13it/s]Loading weights:  71%|███████   | 1378/1951 [00:00<00:00, 6328.06it/s]Loading weights:  70%|██████▉   | 1358/1951 [00:00<00:00, 6038.45it/s]Loading weights: 100%|██████████| 1951/1951 [00:00<00:00, 6475.96it/s]
+Loading weights: 100%|██████████| 1951/1951 [00:00<00:00, 6212.74it/s]
+[L_v2] 4 runs in 30.6s (workers=2): score=33312.236 polls=141.750 delay=18528.283 cens=0.0000 ties=0.0555 arms=[0.393, 0.195, 0.412]
+Saved /tmp/ev25-v2verify/l_spot.csv
+/usr/lib/python3.13/multiprocessing/resource_tracker.py:301: UserWarning: resource_tracker: There appear to be 2 leaked semaphore objects to clean up at shutdown: {'/mp-szd99x71', '/mp-hq_falpm'}
+  warnings.warn(
