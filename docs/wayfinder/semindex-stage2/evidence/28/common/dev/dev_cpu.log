@@ -1,0 +1,5 @@
+[const3.695] 400 runs in 1.8s: score=39856.734 -> common/dev/const3.695.csv
+[const6.000] 400 runs in 1.5s: score=35676.403 -> common/dev/const6.000.csv
+[const10.043] 400 runs in 1.3s: score=39404.887 -> common/dev/const10.043.csv
+[F] 400 runs in 1.6s: score=34924.312 -> common/dev/F.csv
+[M_v2_full] 400 runs in 9.4s: score=31659.855 -> common/dev/M_v2_full.csv

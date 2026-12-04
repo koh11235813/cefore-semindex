@@ -1,0 +1,9 @@
+Loading weights:   0%|          | 0/1951 [00:00<?, ?it/s]Loading weights:   0%|          | 0/1951 [00:00<?, ?it/s]Loading weights:   0%|          | 0/1951 [00:00<?, ?it/s]Loading weights:   0%|          | 0/1951 [00:00<?, ?it/s]Loading weights:  36%|███▌      | 695/1951 [00:00<00:00, 6915.78it/s]Loading weights:  33%|███▎      | 653/1951 [00:00<00:00, 6517.22it/s]Loading weights:  33%|███▎      | 650/1951 [00:00<00:00, 6452.79it/s]Loading weights:  31%|███       | 608/1951 [00:00<00:00, 6064.00it/s]Loading weights:  71%|███████   | 1387/1951 [00:00<00:00, 6251.72it/s]Loading weights:  67%|██████▋   | 1305/1951 [00:00<00:00, 5802.60it/s]Loading weights:  66%|██████▋   | 1296/1951 [00:00<00:00, 5447.60it/s]Loading weights:  62%|██████▏   | 1215/1951 [00:00<00:00, 5670.93it/s]Loading weights: 100%|██████████| 1951/1951 [00:00<00:00, 6399.46it/s]
+Loading weights: 100%|██████████| 1951/1951 [00:00<00:00, 6109.71it/s]
+Loading weights:  98%|█████████▊| 1913/1951 [00:00<00:00, 5743.22it/s]Loading weights: 100%|██████████| 1951/1951 [00:00<00:00, 5764.76it/s]
+Loading weights:  94%|█████████▍| 1843/1951 [00:00<00:00, 5928.30it/s]Loading weights: 100%|██████████| 1951/1951 [00:00<00:00, 5944.39it/s]
+[L_v2] 400 runs in 1272.7s (workers=4): score=31824.779 polls=139.810 delay=17243.161 cens=0.0018 ties=0.0664 arms=[0.357, 0.225, 0.417]
+Saved /tmp/ev28/common/dev/L_v2.csv
+/usr/lib/python3.13/multiprocessing/resource_tracker.py:301: UserWarning: resource_tracker: There appear to be 4 leaked semaphore objects to clean up at shutdown: {'/mp-e59f1omt', '/mp-44wy868c', '/mp-t9hlziu9', '/mp-mhvujzhi'}
+  warnings.warn(
+rc=0
