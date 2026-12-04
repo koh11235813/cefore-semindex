@@ -1,0 +1,12 @@
+== mean score_ms over 400 runs
+  c3           39856.734
+  c6           35676.403
+  c10          39404.887
+  d1_C3        33267.623
+  d1_A3        32384.949
+  A4a          30482.889
+
+== ticket 12 form: gain per stream over 10 seeds, rng 20261128, median over 40 streams
+  d1_C3              median  +17.33  [+12.80..+22.40]  streams {'seen': 40, 'not-seen': 0, 'reversed': 0, 'no line': 0}  dropped 0
+  d1_C3-d1_A3        median   -3.93  [ -9.24.. +1.35]  streams {'seen': 0, 'not-seen': 28, 'reversed': 12, 'no line': 0}  dropped 0
+  d1_C3-A4a          median   -8.77  [-14.11.. -3.01]  streams {'seen': 0, 'not-seen': 5, 'reversed': 35, 'no line': 0}  dropped 0

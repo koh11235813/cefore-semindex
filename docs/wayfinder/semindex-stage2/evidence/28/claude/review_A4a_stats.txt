@@ -1,0 +1,43 @@
+
+=== A4a - M per-stream point diffs (gain pts)
+ mean 6.10 median 6.69 sd 3.31 min -1.46 max 13.79  pos 38/40
+ sorted: [-1.5, -0.3, 1.1, 1.4, 1.9, 2.2, 2.4, 2.7, 3.2, 3.6, 3.9, 4.0, 4.1, 4.6, 5.3, 5.3, 5.3, 5.9, 6.1, 6.6, 6.8, 7.3, 7.4, 7.5, 7.8, 7.9, 7.9, 8.0, 8.3, 8.4, 8.4, 8.5, 9.1, 9.2, 9.6, 9.6, 9.9, 10.1, 10.3, 13.8]
+ median after dropping top 5/10 streams: 5.90 5.31; trimmed mean 10%: 6.22
+ two-sided sign test p=1.5e-09
+ stream-bootstrap 95% CI of median: [4.94..7.87]
+ leave-one-seed-out medians: [6.55, 7.14, 6.25, 5.89, 6.42, 7.13, 6.55, 6.13, 7.2, 6.64]
+ score_ms A4a-M: mean -1177.0 (rel -3.72%), runs A4a lower 289/400, ties 0
+ per-seed mean score diff: [np.float64(-1653.0), np.float64(-483.0), np.float64(-1279.0), np.float64(-1612.0), np.float64(-779.0), np.float64(-953.0), np.float64(-1206.0), np.float64(-1817.0), np.float64(-283.0), np.float64(-1706.0)]  seeds A4a better: 10/10
+ per-stream mean score diff (over seeds) A4a better: 37/40
+ seed-level paired t=-6.92 (df 9)
+ seed-bootstrap 95% CI mean score diff: [-1476.1..-858.0]
+
+=== A4a - L per-stream point diffs (gain pts)
+ mean 6.78 median 7.08 sd 2.97 min -0.48 max 12.83  pos 39/40
+ sorted: [-0.5, 0.9, 2.4, 2.7, 3.4, 3.7, 4.0, 4.6, 4.7, 4.7, 4.7, 4.7, 5.2, 5.3, 5.5, 6.0, 6.1, 6.3, 6.4, 6.8, 7.4, 7.4, 7.5, 7.5, 7.8, 7.9, 8.3, 8.5, 8.6, 8.8, 9.2, 9.2, 9.3, 9.4, 9.4, 10.6, 10.7, 11.5, 11.6, 12.8]
+ median after dropping top 5/10 streams: 6.28 5.76; trimmed mean 10%: 6.84
+ two-sided sign test p=7.5e-11
+ stream-bootstrap 95% CI of median: [5.37..8.07]
+ leave-one-seed-out medians: [6.86, 7.22, 6.33, 6.72, 6.35, 7.42, 6.84, 6.74, 7.48, 7.35]
+ score_ms A4a-L: mean -1341.9 (rel -4.22%), runs A4a lower 321/400, ties 0
+ per-seed mean score diff: [np.float64(-1001.0), np.float64(-543.0), np.float64(-1429.0), np.float64(-1262.0), np.float64(-1400.0), np.float64(-1512.0), np.float64(-1771.0), np.float64(-2025.0), np.float64(-518.0), np.float64(-1957.0)]  seeds A4a better: 10/10
+ per-stream mean score diff (over seeds) A4a better: 38/40
+ seed-level paired t=-8.04 (df 9)
+ seed-bootstrap 95% CI mean score diff: [-1640.6..-1023.3]
+
+=== A4a - A3 per-stream point diffs (gain pts)
+ mean 4.81 median 4.57 sd 2.78 min -2.46 max 9.87  pos 38/40
+ sorted: [-2.5, -0.1, 0.1, 1.2, 1.9, 2.0, 2.2, 2.4, 3.0, 3.7, 3.7, 3.7, 3.9, 3.9, 4.0, 4.0, 4.1, 4.2, 4.4, 4.6, 4.6, 4.8, 4.9, 5.0, 5.0, 5.7, 5.8, 6.0, 6.1, 6.1, 6.9, 6.9, 7.2, 7.9, 8.0, 8.8, 9.1, 9.6, 9.8, 9.9]
+ median after dropping top 5/10 streams: 4.17 4.03; trimmed mean 10%: 4.86
+ two-sided sign test p=1.5e-09
+ stream-bootstrap 95% CI of median: [3.97..5.76]
+ leave-one-seed-out medians: [5.05, 4.92, 4.64, 4.66, 4.97, 4.22, 4.16, 4.72, 4.6, 4.64]
+ score_ms A4a-A3: mean -1902.1 (rel -5.87%), runs A4a lower 340/400, ties 0
+ per-seed mean score diff: [np.float64(-1566.0), np.float64(-2166.0), np.float64(-2095.0), np.float64(-2898.0), np.float64(-1070.0), np.float64(-2140.0), np.float64(-2761.0), np.float64(-1170.0), np.float64(-1661.0), np.float64(-1495.0)]  seeds A4a better: 10/10
+ per-stream mean score diff (over seeds) A4a better: 40/40
+ seed-level paired t=-9.70 (df 9)
+ seed-bootstrap 95% CI mean score diff: [-2266.6..-1545.8]
+M    lat/n4 17333.8  polls/run 136.78  c4 frac 0.0014  delay_ms mean 17394.5
+L    lat/n4 17161.5  polls/run 139.81  c4 frac 0.0018  delay_ms mean 17243.2
+A3   lat/n4 13680.0  polls/run 179.05  c4 frac 0.0007  delay_ms mean 13710.8
+A4a  lat/n4 14790.4  polls/run 150.26  c4 frac 0.0005  delay_ms mean 14811.4
