@@ -185,31 +185,38 @@ held-outのstreams4-11上でのA4aとのagreementは、初めのA3の0.810から
   区間[-1.85, +3.95]）。finalistはA4aの写しだが、A4a自身が81〜100でどうなるかは確かめていない。
 - **`headroom2_rule.md`が調整の途中で立てた「止めて報告する」という読み方は、数分後にagyのA4aの数字
   によって使われなかった。** あらかじめ決めた読み方が、後から出た数字で宙に浮いたまま記録に残っている。
-- **finalistの重みはhpc-debianの`/tmp/ev28/claude/adapters/C4p/step2000`にしかない。** treeには重みを
-  置いていない。`/tmp`が再起動や掃除で消えれば、重みは学習し直すしかない。照合できるよう、sha256を残す：
+- **finalistの重みはtreeに置いていない。置き場はhpc-debianの`~/ev28/claude/adapters/C4p/step2000`である。**
+  調整は`/tmp/ev28`で走らせた。2026-12-05に、その木を丸ごと`~/ev28`へ写した。照合できるよう、sha256を残す：
   `adapter_model.safetensors` = `fa90d4d837851a2c1562cd7c5b51761f97ac060fb51e3190abd41a54899b4d7e`
-  （r=32、alpha=64、土台のd1-2Bのsnapshotは`a6bce774...`）。
+  （r=32、alpha=64、土台のd1-2Bのsnapshotは`a6bce774...`）。写しの重みも同じsha256だった。
+  - `/tmp/ev28`の`hf-home`、`pylib`、`repo`は、別の`/tmp`の木（`/tmp/ev27-d1`、`/tmp/ev25-l`）へのsymlinkだった。
+    `~/ev28`には中身ごと写したので、土台のd1-2Bの重みも`~/ev28/hf-home`にある。
+  - `~/ev28/.venv`は、`~/Development/semindex-learn/.venv`へのsymlinkである。
+  - `store`は鍵を含むので写していない。`/tmp/ev25-l/store`が消えたら、evidence/25の手順で作り直す。
+  - 写しが使える事は、`ROOT=$HOME/ev28`でdevのseed71の流れ0と1を流し直して確かめた。2行は
+    `claude/dev/d1_C4p.csv`の同じ2行とbyte単位で一致した。
 - **最後の数の確かめ。** 独立の確かめ役が、`final_gain.sh`とevidence/27の`gain_d1.py`の2つの経路で同じ数を
   出し直した。seed81の40本を流し直すと、最後のCSVの同じ40行とbyte単位で一致した（sha256
   `0ff2a4d4...`）。81〜100で採点した調整済みのadapterはC4pだけで、121〜160はどのCSVにも無い。
 
 ## 作り直し方
 
-hpc-debianで、
+hpc-debianで、`~/ev28`の写しを使う。記録の台本は`/tmp/ev28`の上で走らせた物なので、下のコマンドは
+`/tmp/ev28`を`$ROOT`に置き換えてある。
 
 ```bash
-export ROOT=/tmp/ev28 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
-export PYTHONPATH=/tmp/ev28/claude:/tmp/ev28/common:/tmp/ev28/pylib:/tmp/ev28/repo/src
-PY=/tmp/ev28/.venv/bin/python3
+export ROOT=$HOME/ev28 STORE=/tmp/ev25-l/store PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
+export PYTHONPATH=$ROOT/claude:$ROOT/common:$ROOT/pylib:$ROOT/repo/src
+PY=$ROOT/.venv/bin/python3
 ```
 
-学習をやり直す（`claude/chain_C4p.sh`の中の実コマンド、GPUは`flock /tmp/ev28/gpu.lock`の下）:
+学習をやり直す（`claude/chain_C4p.sh`の中の実コマンド、GPUは`flock $ROOT/gpu.lock`の下）:
 
 ```bash
-flock /tmp/ev28/gpu.lock $PY -B /tmp/ev28/claude/train_lora.py \
-  --data /tmp/ev28/claude/data/distill_A4a.jsonl.gz \
+flock $ROOT/gpu.lock $PY -B $ROOT/claude/train_lora.py \
+  --data $ROOT/claude/data/distill_A4a.jsonl.gz \
   --text-field state_text --score-field costs --teacher-field teacher_p \
-  --out /tmp/ev28/claude/adapters/C4p --init-adapter /tmp/ev28/agy/adapters/A3 \
+  --out $ROOT/claude/adapters/C4p_rerun --init-adapter $ROOT/agy/adapters/A3 \
   --loss distill --lr 1e-4 --warmup-steps 100 --batch 32 --micro-batch 8 \
   --epochs 2 --max-steps 2000 --checkpoint-steps 1000,2000 \
   --seed 20261204 --max-minutes 75
@@ -218,10 +225,10 @@ flock /tmp/ev28/gpu.lock $PY -B /tmp/ev28/claude/train_lora.py \
 最後の採点をやり直す（`claude/run_final_C4p.sh`、main sessionだけがseed81〜100を開く）:
 
 ```bash
-flock /tmp/ev28/gpu.lock $PY -B /tmp/ev28/common/eval_d1lora.py \
-  --name d1_C4p --adapter /tmp/ev28/claude/adapters/C4p/step2000 \
+flock $ROOT/gpu.lock $PY -B $ROOT/common/eval_d1lora.py \
+  --name d1_C4p --adapter $ROOT/claude/adapters/C4p/step2000 \
   --seeds 81-100 --streams 0-39 --workers 4 --device cuda \
-  --out-csv /tmp/ev28/claude/final/d1_C4p_final.csv
+  --out-csv $ROOT/claude/final/d1_C4p_final_rerun.csv
 ```
 
 得の表を作り直す（このworktreeで、`common/final_gain.sh`）:
@@ -232,7 +239,7 @@ bash common/final_gain.sh "d1_C4p=claude/final/d1_C4p_final.csv:d1_C4p" \
 ```
 
 devの得を見直す時は`common/dev_gain.sh`を同じ形で使う。finalistの重みは**hpc-debianの
-`/tmp/ev28/claude/adapters/C4p/step2000`にしかない**。消えていれば、上の学習コマンドをもう一度走らせる
+`~/ev28/claude/adapters/C4p/step2000`にある**。消えていれば、上の学習コマンドをもう一度走らせる
 よりほかに取り戻す手は無い。
 
 ## ファイル
