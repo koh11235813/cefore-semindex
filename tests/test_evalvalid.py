@@ -619,6 +619,59 @@ def test_validate_flags_a_bw_set_with_no_row(tmp_path: Path):
     assert validate(str(run_dir))["flags"] == ["bw_set_failed:0-1:at0"]
 
 
+# -- per-record body puts (body_bytes, 2026-12-08) ---------------------------------
+
+
+def _build_body_run(tmp_path: Path, *, put_rows) -> tuple[Path, dict]:
+    """A happy run regenerated with --body-bytes; h0's body_puts.jsonl holds `put_rows(uris)`,
+    or is not written at all when `put_rows` is None."""
+    run_dir, _raw = _build_happy_run(tmp_path)
+    raw = evalgen.build_experiment(0.2, 7, "s1", str(run_dir), body_bytes=64)
+    (run_dir / f"{raw['name']}.experiment.json").write_text(json.dumps(raw), encoding="utf-8")
+    if put_rows is not None:
+        uris = [f"ccnx:/content/h0/r{seq}" for seq in range(1, len(raw["schedule"]["0"]) + 1)]
+        path = run_dir / "debug" / "node_dirs" / "h0" / "semindex" / "body_puts.jsonl"
+        path.write_text("".join(json.dumps(row) + "\n" for row in put_rows(uris)), encoding="utf-8")
+    return run_dir, raw
+
+
+def _body_put_row(uri: str, exit_code: int | None = 0) -> dict:
+    """One body_puts.jsonl line, shaped as semindex.bodypub writes it."""
+    return {"event": "body_put", "uri": uri, "at_s": 13.0, "started_ms": 1, "exit_code": exit_code,
+            "success": exit_code == 0}
+
+
+def test_validate_accepts_a_body_run_whose_puts_all_succeeded(tmp_path: Path):
+    """Every scheduled body has a successful line: no flag; a failed attempt beside a later
+    success for the same body does not flag it either."""
+    run_dir, _raw = _build_body_run(
+        tmp_path, put_rows=lambda uris: [_body_put_row(uris[0], 1)] + [_body_put_row(u) for u in uris]
+    )
+    assert validate(str(run_dir))["flags"] == []
+
+
+def test_validate_flags_each_body_put_that_failed_or_has_no_line(tmp_path: Path):
+    """A body whose only line failed, and one with no line at all, are each flagged by seq."""
+    run_dir, _raw = _build_body_run(
+        tmp_path, put_rows=lambda uris: [_body_put_row(uris[1], 1)] + [_body_put_row(u) for u in uris[3:]]
+    )
+    assert validate(str(run_dir))["flags"] == ["body_put_failed:1", "body_put_failed:2", "body_put_failed:3"]
+
+
+def test_validate_flags_a_missing_body_puts_file_once(tmp_path: Path):
+    """No body_puts.jsonl at all is one flag for the publisher, not one per body."""
+    run_dir, _raw = _build_body_run(tmp_path, put_rows=None)
+    assert validate(str(run_dir))["flags"] == ["body_puts_unreadable:h0"]
+
+
+def test_validate_ignores_body_puts_in_a_run_without_body_bytes(tmp_path: Path):
+    """Without body_bytes the check does not run: a stray failed line flags nothing."""
+    run_dir, _raw = _build_happy_run(tmp_path)
+    path = run_dir / "debug" / "node_dirs" / "h0" / "semindex" / "body_puts.jsonl"
+    path.write_text(json.dumps(_body_put_row("ccnx:/content/h0/r1", 1)) + "\n", encoding="utf-8")
+    assert validate(str(run_dir))["flags"] == []
+
+
 # -- tracebacks -----------------------------------------------------------------
 
 

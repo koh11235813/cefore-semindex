@@ -183,6 +183,10 @@ PUBLISHER_FILE = "./sample-putfile"
 PUBLISHER_EXPIRY = 3000
 PUBLISHER_CACHE_TIME = 3000
 
+# 2026-12-08: the host whose agent runs the query when a filter is given and no
+# host is: h4, the far end of the line from the publisher h0.
+DEFAULT_QUERY_HOST = HOSTS - 1
+
 # ReCefore's own "num" option only affects how it names its run directory
 # under output_dir (ex{num}_seed{seed}/, core/artifacts.py experiment_dir_name)
 # and must be >= 1 (validator.py OptionSpec minimum=1); every run this module
@@ -364,6 +368,9 @@ def validate_settings(
     workload: str = DEFAULT_WORKLOAD,
     bw_mbps: float | None = None,
     sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
 ) -> None:
     """Reject a records-per-generation count that is not an integer >= 1, a workload
     name that is not one of WORKLOADS, or interval
@@ -376,7 +383,9 @@ def validate_settings(
     gen.parse_max_in_flight_per_neighbor,
     gen.parse_store_synchronous and gen.parse_bw_mbps), a poll policy or rule given together with choices or j
     included, or a sync mode gen.parse_sync_mode would refuse, full mode beside a
-    poll mode that re-decides on a state reply included.
+    poll mode that re-decides on a state reply included, or a body size
+    gen.parse_body_bytes would refuse, or a query (see `_query`) gen.parse_query
+    would refuse, a query host without a filter included.
 
     Public so a sweep can refuse bad settings once, up front, instead of failing
     every (p, seed) run of it the same way.
@@ -435,6 +444,38 @@ def validate_settings(
         have_redecide=state_poll_choice_redecide is True,
         have_decider=state_poll_decider is not None,
     )
+    # 2026-12-08: after every existing knob, so none of their diagnostics changes.
+    gen.parse_body_bytes(body_bytes)
+    gen.parse_query(
+        _query(query_filter, query_host), HOSTS, AGENTS, frozenset({PROBE_HOST})
+    )
+
+
+def _query(query_filter: dict | None, query_host: int | None) -> dict | None:
+    """The experiment's `query` value for this filter and host, or None without a filter.
+
+    The origin is always the publisher h0, the one host whose records name
+    bodies that were really put. A host without a filter is refused rather than
+    ignored, since it would otherwise look like a query that ran and matched nothing.
+    """
+    if query_filter is None:
+        if query_host is not None:
+            raise gen.ExperimentError("query_host requires query_filter")
+        return None
+    return {
+        "host": DEFAULT_QUERY_HOST if query_host is None else query_host,
+        "origin": PUBLISHER_HOST,
+        "filter": query_filter,
+    }
+
+
+def parse_query_filter_arg(text: str | None) -> dict | None:
+    """Parse the `--query-filter` CLI string as JSON, or None when the flag was not given.
+
+    Only the JSON itself here; its shape is gen.parse_query's to check, reached
+    through validate_settings.
+    """
+    return _parse_json_arg(text, "--query-filter")
 
 
 def validate_disconnect_duration(p: float, disconnect_duration_s: tuple[float, float] | None) -> None:
@@ -776,6 +817,9 @@ def build_experiment(
     disconnect_duration_s: tuple[float, float] | None = None,
     bw_mbps: float | None = None,
     sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
 ) -> dict:
     """Build the one `semindex.gen` experiment description this (p, seed, stage) run needs.
 
@@ -831,6 +875,11 @@ def build_experiment(
     schedules no bw_set at all. `sync_mode` (2026-12-08), "full" to have every
     agent page each neighbor's whole index once per poll instead of polling its
     state (ADR 0006), is written only when "full"; None or "diff" writes nothing.
+    `body_bytes` (2026-12-08) gives each of h0's records a body of its own of that
+    many bytes, put at the record's time (ADR 0007), and `query_filter` with
+    `query_host` (default DEFAULT_QUERY_HOST) has that host's agent fetch the body
+    of every h0 record it stores that matches the filter; each is written only
+    when given.
     The defaults give stage 1's schedule and agent configs, byte for byte.
 
     2026-10-29: the agents' own synchronous default changed from SQLite's FULL
@@ -854,6 +903,9 @@ def build_experiment(
         workload=workload,
         bw_mbps=bw_mbps,
         sync_mode=sync_mode,
+        body_bytes=body_bytes,
+        query_filter=query_filter,
+        query_host=query_host,
     )
     name = f"{stage}_p{_format_p_fixed(p)}_seed{seed}"
     schedule = {str(host): _record_schedule(host, seed, k, workload) for host in RECORD_ORIGIN_HOSTS}
@@ -923,6 +975,13 @@ def build_experiment(
     # without full mode stays byte for byte what this module generated before.
     if sync_mode == "full":
         raw["sync_mode"] = "full"
+    # 2026-12-08: both only when given, so a run made without them stays byte for
+    # byte what this module generated before.
+    if body_bytes is not None:
+        raw["body_bytes"] = body_bytes
+    query = _query(query_filter, query_host)
+    if query is not None:
+        raw["query"] = query
     return raw
 
 
@@ -945,6 +1004,9 @@ def generate_run(
     disconnect_duration_s: tuple[float, float] | None = None,
     bw_mbps: float | None = None,
     sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
 ) -> list[str]:
     """Build and write one run's experiment description, ReCefore YAML and agent configs.
 
@@ -969,7 +1031,8 @@ def generate_run(
     `k`, `state_poll_interval_choices_s`, `state_poll_choice_jitter_frac`,
     `max_in_flight_per_neighbor`, `store_synchronous`, `state_poll_policy`,
     `state_poll_rule`, `state_poll_choice_redecide`, `state_poll_decider`,
-    `workload`, `disconnect_duration_s`, `bw_mbps` and `sync_mode` are passed straight to `build_experiment`.
+    `workload`, `disconnect_duration_s`, `bw_mbps`, `sync_mode`, `body_bytes`, `query_filter` and
+    `query_host` are passed straight to `build_experiment`.
 
     Returns every path written, experiment description first.
     """
@@ -991,6 +1054,9 @@ def generate_run(
         disconnect_duration_s=disconnect_duration_s,
         bw_mbps=bw_mbps,
         sync_mode=sync_mode,
+        body_bytes=body_bytes,
+        query_filter=query_filter,
+        query_host=query_host,
     )
     gen.parse_experiment(raw)  # raises gen.ExperimentError before any filesystem write
 
@@ -1114,7 +1180,35 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="full: page each neighbor's whole index every poll instead of fetching only what is missing; "
         "omit for diff; not with --poll-policy/--poll-rule/--choice-redecide/--poll-decider",
     )
+    add_body_and_query_args(parser)
     return parser.parse_args(argv)
+
+
+def add_body_and_query_args(parser: argparse.ArgumentParser) -> None:
+    """Add --body-bytes, --query-filter and --query-host to `parser`, so every CLI
+    that takes them spells and documents them the same way."""
+    parser.add_argument(
+        "--body-bytes",
+        type=int,
+        default=None,
+        dest="body_bytes",
+        help=f"give each h0 record its own body of this many bytes (1..{gen.BODY_BYTES_MAX}), put at the "
+        "record's time; omit for the one shared body",
+    )
+    parser.add_argument(
+        "--query-filter",
+        default=None,
+        dest="query_filter",
+        help='attrs as JSON, e.g. \'{"zone": "zone1"}\': the query host fetches the body of every h0 record '
+        "it stores that matches; omit for no query",
+    )
+    parser.add_argument(
+        "--query-host",
+        type=int,
+        default=None,
+        dest="query_host",
+        help=f"the host whose agent runs the query (default h{DEFAULT_QUERY_HOST}); only with --query-filter",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1139,6 +1233,9 @@ def main(argv: list[str] | None = None) -> int:
             disconnect_duration_s=parse_disconnect_duration_arg(args.disconnect_duration_s),
             bw_mbps=args.bw_mbps,
             sync_mode=args.sync_mode,
+            body_bytes=args.body_bytes,
+            query_filter=parse_query_filter_arg(args.query_filter),
+            query_host=args.query_host,
         )
     except gen.ExperimentError as exc:
         print(f"semindex.evalgen: {exc}", file=sys.stderr)

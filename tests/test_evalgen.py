@@ -2034,3 +2034,114 @@ def test_cli_passes_sync_mode_through_to_generate_run(monkeypatch):
     assert evalgen.main(base + ["--sync-mode", "full"]) == 0
     assert evalgen.main(base) == 0
     assert seen == ["full", None]
+
+
+# -- per-record bodies (--body-bytes) and the query (--query-filter/--query-host), 2026-12-08 --
+
+
+@pytest.mark.parametrize("p", sorted(_STAGE1_DIGESTS))
+def test_no_body_bytes_and_no_query_still_reproduce_stage_1(p: float):
+    """Explicit Nones write nothing: stage 1's files, byte for byte (pinned by _STAGE1_DIGESTS)."""
+    raw = evalgen.build_experiment(p, 7, "s1", "/out", body_bytes=None, query_filter=None, query_host=None)
+    assert _normalized_digest(raw) == _STAGE1_DIGESTS[p]
+
+
+def test_body_bytes_adds_only_its_key_and_renames_only_h0s_records():
+    """--body-bytes adds the one top-level key; only h0's records change, each to its own
+    body name, and h4's keep their unpublished placeholder."""
+    plain = evalgen.build_experiment(0.2, 7, "s2", "/out")
+    bodies = evalgen.build_experiment(0.2, 7, "s2", "/out", body_bytes=512)
+    assert bodies == {**plain, "body_bytes": 512}
+    plain_files = gen.generate(parse_experiment(plain), "/cfg")
+    body_files = gen.generate(parse_experiment(bodies), "/cfg")
+    h0 = body_files.agent_configs["h0"]["schedule"]
+    assert [e["content_name"] for e in h0] == [f"ccnx:/content/h0/r{seq}" for seq in range(1, evalgen.RECORD_COUNT + 1)]
+    assert [{k: v for k, v in e.items() if k != "content_name"} for e in h0] == [
+        {k: v for k, v in e.items() if k != "content_name"} for e in plain_files.agent_configs["h0"]["schedule"]
+    ]
+    for node in ("h1", "h2", "h3", "h4"):
+        assert body_files.agent_configs[node] == plain_files.agent_configs[node]
+    assert [put["at_s"] for put in body_files.body_publisher_config["puts"]] == [e["at_s"] for e in h0]
+
+
+def test_a_query_filter_adds_the_query_on_h4_against_h0_by_default():
+    """--query-filter alone puts the query on h4 against origin h0; --query-host moves it."""
+    plain = evalgen.build_experiment(0.2, 7, "s2", "/out")
+    queried = evalgen.build_experiment(0.2, 7, "s2", "/out", query_filter={"zone": "zone1"})
+    assert queried == {**plain, "query": {"host": 4, "origin": 0, "filter": {"zone": "zone1"}}}
+    moved = evalgen.build_experiment(0.2, 7, "s2", "/out", query_filter={}, query_host=3)
+    assert moved["query"] == {"host": 3, "origin": 0, "filter": {}}
+    files = gen.generate(parse_experiment(queried), "/cfg")
+    assert (files.agent_configs["h4"]["query_origin"], files.agent_configs["h4"]["query_filter"]) == (
+        "h0",
+        {"zone": "zone1"},
+    )
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"body_bytes": 0}, "body_bytes must be in range [1, 1024]"),
+        ({"body_bytes": 2048}, "body_bytes must be in range [1, 1024]"),
+        ({"query_host": 4}, "query_host requires query_filter"),
+        ({"query_filter": {"zone": "nowhere"}}, f"query.filter.zone must be one of {sorted(schema.ZONES)}"),
+        ({"query_filter": {}, "query_host": 2}, "query.host must not run probes"),
+        ({"query_filter": {}, "query_host": 0}, "query.origin must differ from query.host"),
+        ({"query_filter": {}, "query_host": 5}, "query.host must be in range [0, 5)"),
+    ],
+)
+def test_bad_body_or_query_settings_are_rejected_up_front(kwargs: dict, message: str):
+    """validate_settings and build_experiment refuse each bad setting with the same message."""
+    with pytest.raises(ExperimentError) as excinfo:
+        evalgen.validate_settings(1, None, **kwargs)
+    assert str(excinfo.value) == message
+    with pytest.raises(ExperimentError) as excinfo:
+        evalgen.build_experiment(0.2, 7, "s2", "/out", **kwargs)
+    assert str(excinfo.value) == message
+
+
+def test_cli_passes_body_and_query_settings_through_to_generate_run(monkeypatch):
+    """--body-bytes, --query-filter (parsed JSON) and --query-host reach generate_run;
+    without them, all three are None."""
+    seen = []
+
+    def fake_generate_run(*args, **kwargs):
+        seen.append((kwargs["body_bytes"], kwargs["query_filter"], kwargs["query_host"]))
+        return []
+
+    monkeypatch.setattr(evalgen, "generate_run", fake_generate_run)
+    base = ["--p", "0.2", "--seed", "7", "--stage", "s2", "--out", "/unused"]
+    assert evalgen.main(base + ["--body-bytes", "64", "--query-filter", '{"zone": "zone1"}', "--query-host", "3"]) == 0
+    assert evalgen.main(base) == 0
+    assert seen == [(64, {"zone": "zone1"}, 3), (None, None, None)]
+
+
+def test_cli_rejects_a_query_filter_that_is_not_json(capsys):
+    """Invalid JSON exits 1 with a message naming the flag."""
+    rc = evalgen.main(["--p", "0.2", "--seed", "7", "--stage", "s2", "--out", "/nonexistent/run", "--query-filter", "{"])
+    assert rc == 1
+    assert capsys.readouterr().err == "semindex.evalgen: --query-filter must be valid JSON\n"
+
+
+def test_a_body_and_query_recefore_config_passes_recefore_config_validator():
+    """The ReCefore config with the body publisher's host app and prefix route passes
+    ReCefore's own validator (in memory, JSON on stdin, no files written)."""
+    if not os.path.exists(_RECEFORE_VENV_PYTHON):
+        pytest.skip(f"ReCefore venv not found at {_RECEFORE_VENV_PYTHON}")
+    raw = evalgen.build_experiment(0.2, 7, "s2", "/out", body_bytes=512, query_filter={"zone": "zone1"})
+    config = gen.generate(parse_experiment(raw), "/cfg").recefore_config
+    assert len(config["host_apps"]) == 2
+    script = (
+        "import json, sys; sys.path.insert(0, %r)\n"
+        "from core.config.validator import validate_config\n"
+        "print(validate_config(json.load(sys.stdin)))\n"
+    ) % (_RECEFORE_SRC,)
+    result = subprocess.run(
+        [_RECEFORE_VENV_PYTHON, "-c", script],
+        input=json.dumps(config),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]"

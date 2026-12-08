@@ -463,8 +463,9 @@ def _copy_run_outputs(staging_run_dir: str, recefore_run_dir: str, store_run_dir
     ever pointed at a stored run) read the one layout unchanged.
     `recefore_run_dir`'s `node_dirs/<node>/` also holds Cefore's own key
     files (default-private-key, cefnetd.key, ...) -- never globbed or
-    copied here, only the two named files below, which is what "never
-    copy anything else from node_dirs" means in practice.
+    copied here, only the named files below (since 2026-12-08 also the
+    publisher's body_puts.jsonl), which is what "never copy anything else
+    from node_dirs" means in practice.
 
     Every source path is checked with `os.path.exists` first and simply
     skipped if absent: a crashed or timed-out ReCefore run may not have
@@ -491,6 +492,12 @@ def _copy_run_outputs(staging_run_dir: str, recefore_run_dir: str, store_run_dir
         if os.path.exists(events_src):
             _makedirs_locked_down(os.path.join(dest_node_dir, "semindex"))
             _copy_locked_down(events_src, os.path.join(dest_node_dir, "semindex", "events.jsonl"))
+
+        # 2026-12-08: present only on the publisher of a run with per-record bodies.
+        body_puts_src = os.path.join(node_dir, "semindex", gen.BODY_PUTS_FILE_NAME)
+        if os.path.exists(body_puts_src):
+            _makedirs_locked_down(os.path.join(dest_node_dir, "semindex"))
+            _copy_locked_down(body_puts_src, os.path.join(dest_node_dir, "semindex", gen.BODY_PUTS_FILE_NAME))
 
         log_src = os.path.join(node_dir, "semindex_agent.log")
         if os.path.exists(log_src):
@@ -599,6 +606,9 @@ def _build_meta(
     disconnect_duration_s: tuple[float, float] | None,
     bw_mbps: float | None = None,
     sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
     recefore: str,
     recefore_rc: int,
     start_s: float,
@@ -621,7 +631,9 @@ def _build_meta(
     `workload` (the
     record-creation shape, "w0" when the sweep did not ask for another) and
     `disconnect_duration_s` (None = the 5 s slot model) and `bw_mbps` (written only
-    when given, see below) and `sync_mode` (written only when "full", see below) are the
+    when given, see below) and `sync_mode` (written only when "full", see below) and
+    `body_bytes`, `query_filter` and `query_host` (written only when given, the host
+    resolved to its default) are the
     generator settings this run was made with, so the aggregate can tell runs apart by them (runs.csv)
     without re-reading the generated schedule.
 
@@ -692,6 +704,13 @@ def _build_meta(
     # before the key existed synchronized by diff, so an absent key already says so.
     if sync_mode == "full":
         meta["sync_mode"] = "full"
+    # 2026-12-08: each written only when given, by the same reasoning: every run
+    # made before these keys existed shared one body and ran no query.
+    if body_bytes is not None:
+        meta["body_bytes"] = body_bytes
+    if query_filter is not None:
+        meta["query_filter"] = query_filter
+        meta["query_host"] = evalgen.DEFAULT_QUERY_HOST if query_host is None else query_host
     return meta
 
 
@@ -734,6 +753,9 @@ def run_one(
     disconnect_duration_s: tuple[float, float] | None = None,
     bw_mbps: float | None = None,
     sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
 ) -> RunOutcome:
     """Generate, run, store and validate one (p, seed) run; or skip it if already DONE.
 
@@ -785,6 +807,9 @@ def run_one(
             disconnect_duration_s=disconnect_duration_s,
             bw_mbps=bw_mbps,
             sync_mode=sync_mode,
+            body_bytes=body_bytes,
+            query_filter=query_filter,
+            query_host=query_host,
         )
         yaml_path = next(path for path in generated_paths if path.endswith(".yaml"))
 
@@ -868,6 +893,9 @@ def run_one(
             disconnect_duration_s=disconnect_duration_s,
             bw_mbps=bw_mbps,
             sync_mode=sync_mode,
+            body_bytes=body_bytes,
+            query_filter=query_filter,
+            query_host=query_host,
             recefore=recefore,
             recefore_rc=recefore_rc,
             start_s=start_s,
@@ -956,6 +984,9 @@ def run_all(
     disconnect_duration_s: tuple[float, float] | None = None,
     bw_mbps: float | None = None,
     sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
 ) -> list[RunOutcome]:
     """Run every (p, seed) pair in `build_run_order`'s order, logging one line per run to `out`.
 
@@ -1003,6 +1034,9 @@ def run_all(
         workload=workload,
         bw_mbps=bw_mbps,
         sync_mode=sync_mode,
+        body_bytes=body_bytes,
+        query_filter=query_filter,
+        query_host=query_host,
     )
     # 2026-11-11: same reasoning for the down-period range and the p < 1 rule
     # it brings, checked against every p of the grid before any run.
@@ -1065,6 +1099,9 @@ def run_all(
                 disconnect_duration_s=disconnect_duration_s,
                 bw_mbps=bw_mbps,
                 sync_mode=sync_mode,
+                body_bytes=body_bytes,
+                query_filter=query_filter,
+                query_host=query_host,
             )
         except Exception as exc:  # noqa: BLE001 -- see docstring: one run's crash must not stop the sweep
             print(f"p={p} seed={seed} status=error error={exc!r}", file=out)
@@ -1189,6 +1226,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="full: page each neighbor's whole index every poll instead of fetching only what is missing; "
         "omit for diff; not with --poll-policy/--poll-rule/--choice-redecide/--poll-decider",
     )
+    evalgen.add_body_and_query_args(parser)
     return parser.parse_args(argv)
 
 
@@ -1221,6 +1259,9 @@ def main(argv: list[str] | None = None) -> int:
             disconnect_duration_s=evalgen.parse_disconnect_duration_arg(args.disconnect_duration_s),
             bw_mbps=args.bw_mbps,
             sync_mode=args.sync_mode,
+            body_bytes=args.body_bytes,
+            query_filter=evalgen.parse_query_filter_arg(args.query_filter),
+            query_host=args.query_host,
         )
     except (DirtySemindexError, gen.ExperimentError) as exc:
         print(f"semindex.evalrun: {exc}", file=sys.stderr)

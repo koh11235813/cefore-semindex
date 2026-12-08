@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from semindex import evalagg, evalgen, gen, holder_state, names, schema
+from semindex import evalagg, evalgen, gen, holder_state, names, schema, snapshot
 from semindex.agent import (
     ConfigError,
     ScheduledProbe,
@@ -2804,3 +2804,224 @@ def test_validate_config_leaves_sync_mode_at_diff_when_absent_or_diff():
     assert "sync_mode" not in validate_config(_minimal_raw()).sync_overrides
     assert build_sync_config(validate_config(_minimal_raw())).sync_mode == "diff"
     assert build_sync_config(validate_config({**_minimal_raw(), "sync_mode": "diff"})).sync_mode == "diff"
+
+
+# -- the query: body fetches of matching stored records (2026-12-08) ----------------
+
+
+@pytest.mark.parametrize(
+    "overrides, message",
+    [
+        ({"query_origin": "h0"}, "query_origin requires query_filter"),
+        ({"query_filter": {}}, "query_filter requires query_origin"),
+        ({"query_origin": "a/b", "query_filter": {}}, "query_origin must be a non-empty string without '/'"),
+        ({"query_origin": "h1", "query_filter": {}}, "query_origin must not be the node itself"),
+        ({"query_origin": "h0", "query_filter": []}, "query_filter must be an object"),
+        ({"query_origin": "h0", "query_filter": {"color": "red"}}, "query_filter has unknown key: 'color'"),
+        (
+            {"query_origin": "h0", "query_filter": {"zone": "zone99"}},
+            f"query_filter.zone must be one of {sorted(schema.ZONES)}",
+        ),
+        (
+            {"query_origin": "h0", "query_filter": {}, "probes": [{"at_s": 1}]},
+            "query_filter cannot be combined with probes",
+        ),
+    ],
+)
+def test_validate_config_rejects_a_bad_query(overrides: dict, message: str):
+    """Each malformed query is refused with its own exact message."""
+    raw = {**_minimal_raw(), "node": "h1", **overrides}
+    with pytest.raises(ConfigError) as exc_info:
+        validate_config(raw)
+    assert str(exc_info.value) == message
+
+
+def test_validate_config_carries_the_query_and_leaves_it_unset_by_default():
+    """A valid pair is carried as given; without it both fields are None."""
+    config = validate_config({**_minimal_raw(), "node": "h1", "query_origin": "h0", "query_filter": {"zone": "zone1"}})
+    assert (config.query_origin, config.query_filter) == ("h0", {"zone": "zone1"})
+    config = validate_config(_minimal_raw())
+    assert (config.query_origin, config.query_filter) == (None, None)
+
+
+def _record_packet(origin: str, seq: int, zone: str, content_name: str) -> _FakePacket:
+    """A record reply from holder `origin` for its own (origin, seq), as a neighbor's Data."""
+    record = schema.IndexRecord(
+        origin=origin, seq=seq, content_name=content_name, zone=zone, disaster="flood", media="image", observed_at=1
+    )
+    return _FakePacket(is_data=True, name=names.build_record_name("g", origin, origin, seq), payload=schema.encode(record))
+
+
+def _serve_bodies(handle: _FakeHandle, clock: _FakeClock, bodies: dict[str, bytes], drop_first: dict[str, int]):
+    """Answer each chunk Interest for a name in `bodies` with its whole body as one chunk,
+    except the first `drop_first[name]` Interests for it; returns [(name, sent_at), ...]."""
+    sent: list[tuple[str, float]] = []
+    real_send = handle.send_interest
+
+    def send_interest(name: str, chunk_num: int, lifetime: int) -> None:
+        real_send(name, chunk_num, lifetime)
+        if name not in bodies:
+            return
+        sent.append((name, clock.value))
+        if drop_first.get(name, 0) > 0:
+            drop_first[name] -= 1
+            return
+        handle.packets.append(_FakePacket(is_data=True, name=name, payload=bodies[name], chunk_num=0, end_chunk_num=0))
+
+    handle.send_interest = send_interest
+    return sent
+
+
+def _query_config(tmp_path: Path, **overrides):
+    """h1 running a zone1 query on origin h0, with a short chunk lifetime."""
+    settings = {"node": "h1", "query_origin": "h0", "query_filter": {"zone": "zone1"}, "chunk_lifetime_ms": 300}
+    return _config(tmp_path, **{**settings, **overrides})
+
+
+def test_a_matching_stored_record_is_logged_and_its_body_fetched(tmp_path: Path):
+    """A record from the query's origin that holds every filter value is logged as query_match
+    at its store time, and its body is fetched; a record of another zone or another origin is not."""
+    clock = _FakeClock(0.0)
+    handle = _FakeHandle(
+        [
+            _record_packet("h0", 1, "zone2", "ccnx:/content/h0/r1"),
+            _record_packet("h2", 1, "zone1", "ccnx:/content/h2/body"),
+            _record_packet("h0", 2, "zone1", "ccnx:/content/h0/r2"),
+        ],
+        clock=clock,
+    )
+    _serve_bodies(handle, clock, {"ccnx:/content/h0/r2": b"body-of-r2"}, {})
+    config = _query_config(tmp_path)
+    agent = build_agent(config, handle, clock=clock)
+    lines = _step_until(agent, config, lambda ev: any(e["event"] == "body_fetch" for e in ev))
+
+    stored = next(e for e in lines if e["event"] == "record_stored" and e["seq"] == 2)
+    matches = [e for e in lines if e["event"] == "query_match"]
+    assert matches == [
+        {"event": "query_match", "ts_ms": stored["ts_ms"], "origin": "h0", "seq": 2, "content_name": "ccnx:/content/h0/r2"}
+    ]
+    fetches = [_without_ts(e) for e in lines if e["event"] == "body_fetch"]
+    assert fetches == [
+        {
+            "event": "body_fetch",
+            "origin": "h0",
+            "seq": 2,
+            "content_name": "ccnx:/content/h0/r2",
+            "attempt": 1,
+            "success": True,
+            "bytes": 10,
+        }
+    ]
+    assert [i for i in handle.sent_interests if i[0].startswith("ccnx:/content/")] == [
+        ("ccnx:/content/h0/r2", 0, 300)
+    ]
+
+
+def test_a_failed_body_fetch_retries_at_the_back_of_the_queue_after_the_wait(tmp_path: Path):
+    """A failed fetch is logged, waits BODY_FETCH_RETRY_WAIT_S, then rejoins the back of the
+    queue: a match queued meanwhile is fetched first, and the retry logs attempt 2."""
+    from semindex.agent import BODY_FETCH_RETRY_WAIT_S
+
+    clock = _FakeClock(0.0)
+    handle = _FakeHandle(
+        [
+            _record_packet("h0", 1, "zone1", "ccnx:/content/h0/r1"),
+            _record_packet("h0", 2, "zone1", "ccnx:/content/h0/r2"),
+        ],
+        clock=clock,
+    )
+    sent = _serve_bodies(
+        handle, clock, {"ccnx:/content/h0/r1": b"one", "ccnx:/content/h0/r2": b"two"}, {"ccnx:/content/h0/r1": 1}
+    )
+    config = _query_config(tmp_path)
+    agent = build_agent(config, handle, clock=clock)
+    lines = _step_until(agent, config, lambda ev: sum(e["event"] == "body_fetch" for e in ev) == 3)
+
+    fetches = [(e["seq"], e["attempt"], e["success"]) for e in lines if e["event"] == "body_fetch"]
+    assert fetches == [(1, 1, False), (2, 1, True), (1, 2, True)]
+    assert [name for name, _ in sent] == ["ccnx:/content/h0/r1", "ccnx:/content/h0/r2", "ccnx:/content/h0/r1"]
+    failed_at_ms = next(e["ts_ms"] for e in lines if e["event"] == "body_fetch" and not e["success"])
+    assert sent[2][1] * 1000 >= failed_at_ms + BODY_FETCH_RETRY_WAIT_S * 1000
+
+
+def test_a_body_fetch_is_counted_in_bytes_and_never_in_control_bytes(tmp_path: Path):
+    """The body's chunk Interest and Data move only bytes_sent/received; the control
+    counters hold the record reply alone."""
+    clock = _FakeClock(0.0)
+    record = _record_packet("h0", 1, "zone1", "ccnx:/content/h0/r1")
+    handle = _FakeHandle([record], clock=clock)
+    body = b"b" * 700
+    _serve_bodies(handle, clock, {"ccnx:/content/h0/r1": body}, {})
+    config = _query_config(tmp_path)
+    agent = build_agent(config, handle, clock=clock)
+    _step_until(agent, config, lambda ev: any(e["event"] == "body_fetch" for e in ev))
+    agent.shutdown()
+
+    counters = _read_events(config)[-1]
+    record_len = len(record.name.encode("utf-8")) + len(record.payload)
+    body_name_len = len(b"ccnx:/content/h0/r1")
+    assert _without_ts(counters) == {
+        "event": "counters",
+        "bytes_sent": body_name_len,
+        "bytes_received": record_len + body_name_len + len(body),
+        "control_bytes_sent": 0,
+        "control_bytes_received": record_len,
+    }
+
+
+def test_a_body_fetch_in_flight_at_stop_is_logged_failed_and_nothing_new_starts(tmp_path: Path):
+    """Stopping mid-fetch ends it as body_fetch(success=False) before the counters line,
+    and the match still queued behind it is never fetched."""
+    clock = _FakeClock(0.0)
+    handle = _FakeHandle(
+        [
+            _record_packet("h0", 1, "zone1", "ccnx:/content/h0/r1"),
+            _record_packet("h0", 2, "zone1", "ccnx:/content/h0/r2"),
+        ],
+        clock=clock,
+    )
+    sent = _serve_bodies(handle, clock, {"ccnx:/content/h0/r1": b"x"}, {"ccnx:/content/h0/r1": 1})
+    config = _query_config(tmp_path, chunk_lifetime_ms=5000)
+    agent = build_agent(config, handle, clock=clock)
+    agent.step()
+    agent.step()
+    agent.request_stop()
+    agent.run()
+
+    lines = _read_events(config)
+    assert [e["event"] for e in lines[-2:]] == ["body_fetch", "counters"]
+    assert (lines[-2]["seq"], lines[-2]["attempt"], lines[-2]["success"], lines[-2]["bytes"]) == (1, 1, False, 0)
+    assert [name for name, _ in sent] == ["ccnx:/content/h0/r1"]
+
+
+def test_a_record_stored_from_a_snapshot_page_matches_the_query_too(tmp_path: Path):
+    """In full sync mode a matching record arrives in a snapshot page, and is matched and
+    fetched exactly as one arriving by record fetch."""
+    clock = _FakeClock(0.0)
+    handle = _FakeHandle([], clock=clock)
+    _serve_bodies(handle, clock, {"ccnx:/content/h0/r1": b"paged"}, {})
+    config = _query_config(tmp_path, neighbors=["h0"], sync_mode="full")
+    agent = build_agent(config, handle, clock=clock)
+    page_names: list[str] = []
+    for _ in range(100):
+        agent.step()
+        page_names = [
+            i[0]
+            for i in handle.sent_interests
+            if i[0].startswith("ccnx:/semidx/") and isinstance(names.parse(i[0]), names.SnapshotName)
+        ]
+        if page_names:
+            break
+    payload = schema.encode(
+        schema.IndexRecord(
+            origin="h0", seq=1, content_name="ccnx:/content/h0/r1", zone="zone1", disaster="flood", media="image",
+            observed_at=1,
+        )
+    )
+    handle.packets.append(
+        _FakePacket(is_data=True, name=page_names[0], payload=snapshot.encode_page([("h0", 1, payload)]))
+    )
+    lines = _step_until(agent, config, lambda ev: any(e["event"] == "body_fetch" for e in ev))
+    assert [(e["origin"], e["seq"]) for e in lines if e["event"] == "query_match"] == [("h0", 1)]
+    fetch = next(e for e in lines if e["event"] == "body_fetch")
+    assert (fetch["success"], fetch["bytes"]) == (True, 5)

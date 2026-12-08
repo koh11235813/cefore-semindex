@@ -38,7 +38,7 @@ import json
 import os
 import sys
 
-from semindex import evalgen
+from semindex import evalgen, gen
 from semindex.check import (
     CheckUsageError,
     agent_start_t0,
@@ -527,6 +527,33 @@ def _check_bw_set_events(experiment: dict, results: list[dict]) -> list[str]:
     return flags
 
 
+def _check_body_puts(run_dir: str, experiment: dict) -> list[str]:
+    """With `body_bytes` (2026-12-08), every per-record body put has a successful line in
+    the publisher's body_puts.jsonl, matched by content name; without it, no flag at all.
+
+    The names expected are derived from the publisher's schedule by the generator's own
+    rule. A missing or unreadable file is one flag, not one per body; a body with no
+    line, or none that succeeded, is flagged by its seq. The seed put keeps its own
+    check (`_check_put`), with or without bodies.
+    """
+    if experiment.get("body_bytes") is None:
+        return []
+    host = experiment["publisher"]["host"]
+    node = _node_name(host)
+    entries = (experiment.get("schedule") or {}).get(str(host)) or []
+    path = os.path.join(run_dir, "debug", "node_dirs", node, "semindex", gen.BODY_PUTS_FILE_NAME)
+    try:
+        rows = read_events(path)
+    except (OSError, CheckUsageError):
+        return [f"body_puts_unreadable:{node}"]
+    succeeded = {row.get("uri") for row in rows if row.get("event") == "body_put" and row.get("success") is True}
+    return [
+        f"body_put_failed:{seq}"
+        for seq in sorted(gen.creation_seqs([e["at_s"] for e in entries]))
+        if gen.body_uri(host, seq) not in succeeded
+    ]
+
+
 def _check_tracebacks(run_dir: str, agents: list[int]) -> list[str]:
     """Per agent node: its semindex_agent.log contains no Python traceback."""
     flags = []
@@ -576,6 +603,7 @@ def validate(run_dir: str) -> dict:
     record_flags, record_deviations = _check_records(experiment, nodes_events, t0_ms)
     flags += record_flags
     flags += _check_tracebacks(run_dir, agents)
+    flags += _check_body_puts(run_dir, experiment)
 
     try:
         results = read_results(run_dir)

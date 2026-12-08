@@ -1107,3 +1107,201 @@ def test_a_generated_full_sync_mode_config_validates_as_a_full_mode_agent():
     """The agent accepts what gen writes for full mode."""
     configs = generate(parse_experiment(_minimal_raw(sync_mode="full")), "/cfg").agent_configs
     assert validate_config(configs["h0"]).sync_overrides["sync_mode"] == "full"
+
+
+# -- per-record bodies (body_bytes) and the query (2026-12-08, ADR 0007) --
+
+
+def _bodies_raw(**overrides) -> dict:
+    """A minimal experiment whose publisher h0 has three records, two sharing one at_s."""
+    schedule = {
+        "0": [
+            {"at_s": 7.0, "zone": "zone1", "disaster": "flood", "media": "image"},
+            {"at_s": 5.0, "zone": "zone2", "disaster": "fire", "media": "video"},
+            {"at_s": 5.0, "zone": "zone3", "disaster": "fire", "media": "video"},
+        ],
+        "1": [{"at_s": 5.0, "zone": "zone1", "disaster": "flood", "media": "image"}],
+    }
+    return _minimal_raw(schedule=schedule, body_bytes=100, **overrides)
+
+
+def test_creation_seqs_rank_by_at_s_keeping_schedule_order_within_a_tie():
+    """The seq of each entry, in the entries' own order: at_s order, ties in list order."""
+    assert gen.creation_seqs([7.0, 5.0, 5.0, 6.0]) == [4, 1, 2, 3]
+    assert gen.creation_seqs([]) == []
+
+
+def test_body_bytes_gives_each_publisher_record_its_own_name_by_seq():
+    """With body_bytes, the publisher's records name ccnx:/content/h0/r<seq>, seq being the
+    one the agent assigns; another host's records keep their placeholder name."""
+    files = generate(parse_experiment(_bodies_raw()), "/cfg/mini")
+    assert [e["content_name"] for e in files.agent_configs["h0"]["schedule"]] == [
+        "ccnx:/content/h0/r3",
+        "ccnx:/content/h0/r1",
+        "ccnx:/content/h0/r2",
+    ]
+    assert [e["content_name"] for e in files.agent_configs["h1"]["schedule"]] == ["ccnx:/content/h1/body"]
+
+
+def test_body_bytes_names_match_the_seqs_a_real_agent_creates(tmp_path: Path):
+    """The name each record carries is the one the agent's own record of that seq holds,
+    so a body put under that name is the body the record points at."""
+    from semindex.agent import build_agent
+
+    from test_cefpyco_transport import _FakeClock, _FakeHandle
+
+    config_raw = generate(parse_experiment(_bodies_raw()), "/cfg/mini").agent_configs["h0"]
+    config_raw.update(cefore_conf_dir=str(tmp_path / "c"), state_dir=str(tmp_path / "s"), t0_ms=0)
+    agent = build_agent(validate_config(config_raw), _FakeHandle(), clock=_FakeClock(10.0))
+    agent.step()
+    stored = [schema.decode(agent._store.get_record("h0", seq)) for seq in (1, 2, 3)]
+    assert [(r.seq, r.content_name, r.zone) for r in stored] == [
+        (1, "ccnx:/content/h0/r1", "zone2"),
+        (2, "ccnx:/content/h0/r2", "zone3"),
+        (3, "ccnx:/content/h0/r3", "zone1"),
+    ]
+
+
+def test_body_bytes_adds_a_prefix_route_and_a_body_publisher_host_app():
+    """The bodies get one prefix route to the publisher and their own host app on it;
+    the seed put and the agents' host app stay as they are without bodies."""
+    plain = generate(parse_experiment(_minimal_raw(schedule=_bodies_raw()["schedule"])), "/cfg/mini")
+    bodies = generate(parse_experiment(_bodies_raw()), "/cfg/mini")
+    assert bodies.recefore_config["prefix_routes"] == {
+        **plain.recefore_config["prefix_routes"],
+        "ccnx:/content/h0": 0,
+    }
+    assert bodies.recefore_config["events"] == plain.recefore_config["events"]
+    assert bodies.recefore_config["host_apps"][0] == plain.recefore_config["host_apps"][0]
+    assert bodies.recefore_config["host_apps"][1:] == [
+        {
+            "hosts": [0],
+            "argv": [
+                gen.SEMINDEX_VENV_PYTHON,
+                "-m",
+                "semindex.bodypub",
+                "--config",
+                "/cfg/mini/h0.bodies.json",
+                "--t0-ms",
+                "{t0_ms}",
+                "--cefore-conf-dir",
+                "{cefore_conf_dir}",
+                "--out",
+                "{node_dir}/semindex/body_puts.jsonl",
+            ],
+            "env": {"PYTHONPATH": gen.SEMINDEX_SRC_DIR},
+            "log": "{node_dir}/semindex_bodypub.log",
+        }
+    ]
+    assert plain.body_publisher_config is None
+
+
+def test_body_publisher_config_lists_one_put_per_record_in_seq_order():
+    """One put per publisher record, at its at_s under its record's name, in seq order,
+    with the seed put's expiry and cache time."""
+    files = generate(parse_experiment(_bodies_raw()), "/cfg/mini")
+    assert files.body_publisher_config == {
+        "file": "/cfg/mini/body.bin",
+        "expiry": 3000.0,
+        "cache_time": 3000.0,
+        "puts": [
+            {"at_s": 5.0, "uri": "ccnx:/content/h0/r1"},
+            {"at_s": 5.0, "uri": "ccnx:/content/h0/r2"},
+            {"at_s": 7.0, "uri": "ccnx:/content/h0/r3"},
+        ],
+    }
+
+
+def test_write_experiment_writes_the_body_publisher_config_and_an_n_byte_body(tmp_path: Path):
+    """With body_bytes, write_experiment also writes <name>/h0.bodies.json and the body file
+    of exactly body_bytes bytes; without it, neither."""
+    experiment_path = tmp_path / "exp.json"
+    experiment_path.write_text(json.dumps(_bodies_raw()))
+    written = write_experiment(str(experiment_path), str(tmp_path / "out"))
+    config_dir = tmp_path / "out" / "mini"
+    assert written[-2:] == [str(config_dir / "h0.bodies.json"), str(config_dir / "body.bin")]
+    assert json.loads((config_dir / "h0.bodies.json").read_text())["file"] == str(config_dir / "body.bin")
+    assert (config_dir / "body.bin").read_bytes() == gen.body_content(100)
+    assert len(gen.body_content(100)) == 100
+
+    experiment_path.write_text(json.dumps(_minimal_raw()))
+    written = write_experiment(str(experiment_path), str(tmp_path / "plain"))
+    assert sorted(os.listdir(tmp_path / "plain" / "mini")) == ["h0.json", "h1.json"]
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        (0, "body_bytes must be in range [1, 1024]"),
+        (1025, "body_bytes must be in range [1, 1024]"),
+        (10.0, "body_bytes must be an integer"),
+        (True, "body_bytes must be an integer"),
+    ],
+)
+def test_parse_experiment_rejects_a_bad_body_bytes(value, message):
+    """body_bytes must be an integer that fits one cefputfile default block."""
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(_minimal_raw(body_bytes=value))
+    assert str(exc_info.value) == message
+
+
+def test_parse_experiment_accepts_body_bytes_at_both_ends():
+    """1 and 1024 are both accepted."""
+    assert parse_experiment(_minimal_raw(body_bytes=1)).body_bytes == 1
+    assert parse_experiment(_minimal_raw(body_bytes=1024)).body_bytes == 1024
+
+
+def test_a_query_reaches_only_the_query_hosts_agent_config():
+    """The query host's config gains query_origin and query_filter; no other config changes."""
+    plain = generate(parse_experiment(_minimal_raw(agents=[0, 1, 2])), "/cfg/mini")
+    queried = generate(
+        parse_experiment(
+            _minimal_raw(agents=[0, 1, 2], query={"host": 2, "origin": 0, "filter": {"zone": "zone1"}})
+        ),
+        "/cfg/mini",
+    )
+    assert queried.agent_configs["h2"] == {
+        **plain.agent_configs["h2"],
+        "query_origin": "h0",
+        "query_filter": {"zone": "zone1"},
+    }
+    assert queried.agent_configs["h0"] == plain.agent_configs["h0"]
+    assert queried.agent_configs["h1"] == plain.agent_configs["h1"]
+    assert queried.recefore_config == plain.recefore_config
+    validate_config(
+        {**queried.agent_configs["h2"], "cefore_conf_dir": "/c", "state_dir": "/s"}
+    )  # the agent accepts what the generator wrote
+
+
+@pytest.mark.parametrize(
+    "query, message",
+    [
+        ([], "query must be an object"),
+        ({"host": 1, "origin": 0, "filter": {}, "x": 1}, "query has unknown key: 'x'"),
+        ({"host": 1, "origin": 0}, "query missing required key: 'filter'"),
+        ({"host": 3, "origin": 0, "filter": {}}, "query.host must be in range [0, 3)"),
+        ({"host": 2, "origin": 0, "filter": {}}, "query.host names a host that is not in agents"),
+        ({"host": 1, "origin": 2, "filter": {}}, "query.origin names a host that is not in agents"),
+        ({"host": 1, "origin": 1, "filter": {}}, "query.origin must differ from query.host"),
+        ({"host": 1, "origin": 0, "filter": []}, "query.filter must be an object"),
+        ({"host": 1, "origin": 0, "filter": {"color": "red"}}, "query.filter has unknown key: 'color'"),
+        (
+            {"host": 1, "origin": 0, "filter": {"zone": "zone99"}},
+            f"query.filter.zone must be one of {sorted(schema.ZONES)}",
+        ),
+    ],
+)
+def test_parse_experiment_rejects_a_bad_query(query, message):
+    """Each malformed query is refused with its own exact message."""
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(_minimal_raw(query=query))
+    assert str(exc_info.value) == message
+
+
+def test_parse_experiment_rejects_a_query_on_a_probe_host():
+    """The query host must not also run probes: the two would share the agent's one fetch."""
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(
+            _minimal_raw(probes={"1": [{"at_s": 5.0}]}, query={"host": 1, "origin": 0, "filter": {}})
+        )
+    assert str(exc_info.value) == "query.host must not run probes"

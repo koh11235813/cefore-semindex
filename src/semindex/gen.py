@@ -6,13 +6,16 @@ two files disagreeing about a content name: the put event's `uri` and an
 Index record's `content_name` are independent strings an author could
 type differently without anything noticing. This module removes that risk
 structurally by deriving both from one experiment description, in one
-place (`_content_name_for`), so they cannot drift apart.
+place (`_content_name_for`), so they cannot drift apart. With `body_bytes`
+(2026-12-08), the publisher's per-record names and the body publisher's
+puts are likewise both derived from one rule (`body_uri`, `creation_seqs`).
 
 It also always emits the handful of ReCefore config shapes map.md and the
 agent's own schema settled on for this baseline (ADR-0001/0002): `k: 1`
 (see the module docstring link below for why), `hosts >= 3`, explicit
 `links`, `prefix_routes` for every Sync-agent host, one `host_apps` entry
-covering every Sync-agent host, `warmup_gets` restricted to the publisher
+covering every Sync-agent host (plus, with `body_bytes`, a second one running
+the body publisher on the publisher host), `warmup_gets` restricted to the publisher
 fetching its own body, `debug.artifacts: ["node_dirs"]` so events.jsonl
 survives teardown, and the publisher's `put` always at `at: 0`.
 
@@ -129,6 +132,15 @@ class PublisherSpec:
 
 
 @dataclass(frozen=True)
+class QuerySpec:
+    """The query host's watch: records from `origin` whose attrs equal every `filter` entry."""
+
+    host: int
+    origin: int
+    filter: dict[str, str]
+
+
+@dataclass(frozen=True)
 class ExperimentSpec:
     """A fully validated experiment description: everything `generate()` needs, nothing it has to re-derive."""
 
@@ -163,6 +175,12 @@ class ExperimentSpec:
     store_synchronous: str | None
     # "diff" or "full", or None if the key was absent (2026-12-08; see parse_sync_mode).
     sync_mode: str | None
+    # Size of every per-record body the publisher puts, or None if the key was absent
+    # (2026-12-08; see parse_body_bytes).
+    body_bytes: int | None = None
+    # The one host that watches its store for the publisher's matching records and
+    # fetches their bodies, or None if the key was absent (2026-12-08; see parse_query).
+    query: QuerySpec | None = None
 
 
 _TOP_LEVEL_REQUIRED = (
@@ -193,6 +211,8 @@ _TOP_LEVEL_OPTIONAL = (
     "max_in_flight_per_neighbor",
     "store_synchronous",
     "sync_mode",
+    "body_bytes",
+    "query",
 )
 _TOP_LEVEL_ALLOWED = frozenset(_TOP_LEVEL_REQUIRED) | frozenset(_TOP_LEVEL_OPTIONAL)
 
@@ -208,6 +228,14 @@ _BW_SET_EVENT_REQUIRED = frozenset({"nodes", "bandwidth"})
 # while every stored artifact says it was limited.
 BW_MBPS_MAX = 1000.0
 _RESTART_EVENT_REQUIRED = frozenset({"host", "downtime_s"})
+# cefputfile's default block size (tools/cefputfile/cefputfile.c in Cefore), which
+# the body puts leave unset: a body no larger than this is exactly one chunk.
+BODY_BYTES_MAX = 1024
+_QUERY_KEYS = ("host", "origin", "filter")
+# The one body file every per-record put reads, written next to the agent configs.
+BODY_FILE_NAME = "body.bin"
+# Where the body publisher logs one line per put, in the publisher's node dir.
+BODY_PUTS_FILE_NAME = "body_puts.jsonl"
 
 
 def _node_name(host: int) -> str:
@@ -224,11 +252,46 @@ def _content_name_for(host: int, spec_publisher: PublisherSpec) -> str:
     other agent host has no real `put` behind it in these experiments, so
     its records get a per-node placeholder name instead: no generated
     experiment in this baseline has a second real publisher, so nothing
-    else ever has to match it.
+    else ever has to match it. With `body_bytes` the publisher's records name
+    their own bodies instead (`body_uri`), and this name applies only to the
+    other hosts.
     """
     if host == spec_publisher.host:
         return spec_publisher.uri
     return f"ccnx:/content/{_node_name(host)}/body"
+
+
+def body_prefix(host: int) -> str:
+    """The name prefix every per-record body of `host` sits under, routed to `host`."""
+    return f"ccnx:/content/{_node_name(host)}"
+
+
+def body_uri(host: int, seq: int) -> str:
+    """The content name of `host`'s per-record body for its record `seq`.
+
+    Public so the validity check derives the names it expects from the same rule
+    the generator wrote them with.
+    """
+    return f"{body_prefix(host)}/r{seq}"
+
+
+def body_publisher_config_name(host: int) -> str:
+    """The file name of `host`'s body publisher config, beside its agent config."""
+    return f"{_node_name(host)}.bodies.json"
+
+
+def creation_seqs(at_s: list[float]) -> list[int]:
+    """The seq the agent gives each schedule entry, in the entries' own order.
+
+    The agent creates its records in at_s order, ties in schedule order (a stable
+    sort), numbering them from 1, so this ranks the entries the same way. Public
+    for the same reason as `body_uri`.
+    """
+    order = sorted(range(len(at_s)), key=lambda i: at_s[i])
+    seqs = [0] * len(at_s)
+    for rank, idx in enumerate(order):
+        seqs[idx] = rank + 1
+    return seqs
 
 
 def _require_int(value, label: str) -> int:
@@ -805,6 +868,64 @@ def parse_store_synchronous(raw) -> str | None:
     return raw
 
 
+def parse_body_bytes(raw) -> int | None:
+    """Validate the optional `body_bytes` top-level key (1..BODY_BYTES_MAX), or None if absent.
+
+    With it, every record of the publisher names a body of its own, put at the
+    record's creation time (see `_build_body_publisher_config`). The cap keeps
+    each body one chunk under cefputfile's default block size.
+    """
+    if raw is None:
+        return None
+    value = _require_int(raw, "body_bytes")
+    if value < 1 or value > BODY_BYTES_MAX:
+        raise ExperimentError(f"body_bytes must be in range [1, {BODY_BYTES_MAX}]")
+    return value
+
+
+def parse_query(raw, hosts: int, agents: tuple[int, ...], probe_hosts: frozenset[int]) -> QuerySpec | None:
+    """Validate the optional `query` top-level key, or None if absent.
+
+    `{"host": h, "origin": o, "filter": {attr: value, ...}}`: the agent on `host`
+    logs every record from `origin` it stores whose attrs equal every filter
+    entry, and fetches its body. An empty filter matches every record, as a
+    probe with no attrs does. The host must not run probes: the agent fetches
+    one body at a time, and a query sharing that with probes would change when
+    the probes' own fetches run.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ExperimentError("query must be an object")
+    unknown = sorted(set(raw) - set(_QUERY_KEYS))
+    if unknown:
+        raise ExperimentError(f"query has unknown key: {unknown[0]!r}")
+    missing = [k for k in _QUERY_KEYS if k not in raw]
+    if missing:
+        raise ExperimentError(f"query missing required key: {missing[0]!r}")
+    host = _require_host_index(raw["host"], "query.host", hosts)
+    origin = _require_host_index(raw["origin"], "query.origin", hosts)
+    for label, value in (("query.host", host), ("query.origin", origin)):
+        if value not in agents:
+            raise ExperimentError(f"{label} names a host that is not in agents")
+    if origin == host:
+        raise ExperimentError("query.origin must differ from query.host")
+    if host in probe_hosts:
+        raise ExperimentError("query.host must not run probes")
+    filter_raw = raw["filter"]
+    if not isinstance(filter_raw, dict):
+        raise ExperimentError("query.filter must be an object")
+    vocab_by_field = {"zone": schema.ZONES, "disaster": schema.DISASTERS, "media": schema.MEDIA}
+    unknown = sorted(set(filter_raw) - set(vocab_by_field))
+    if unknown:
+        raise ExperimentError(f"query.filter has unknown key: {unknown[0]!r}")
+    for field_name in sorted(filter_raw):
+        vocabulary = vocab_by_field[field_name]
+        if not isinstance(filter_raw[field_name], str) or filter_raw[field_name] not in vocabulary:
+            raise ExperimentError(f"query.filter.{field_name} must be one of {sorted(vocabulary)}")
+    return QuerySpec(host=host, origin=origin, filter=dict(filter_raw))
+
+
 def parse_sync_mode(
     raw, *, have_policy: bool, have_rule: bool, have_redecide: bool, have_decider: bool
 ) -> str | None:
@@ -938,8 +1059,13 @@ def parse_experiment(raw: dict) -> ExperimentSpec:
         have_redecide=state_poll_choice_redecide is True,
         have_decider=state_poll_decider is not None,
     )
+    # 2026-12-08: after every existing key, so none of their diagnostics changes.
+    body_bytes = parse_body_bytes(raw.get("body_bytes"))
+    query = parse_query(
+        raw.get("query"), hosts, agents, frozenset(h for h, entries in probes.items() if entries)
+    )
 
-    all_at_s = [entry.at_s for entries in schedule.values() for entry in entries]
+    all_at_s =[entry.at_s for entries in schedule.values() for entry in entries]
     if all_at_s and min(all_at_s) < MIN_FIRST_RECORD_MARGIN_S:
         raise ExperimentError(
             f"earliest schedule at_s ({min(all_at_s)}) is below the "
@@ -972,15 +1098,22 @@ def parse_experiment(raw: dict) -> ExperimentSpec:
         max_in_flight_per_neighbor=max_in_flight_per_neighbor,
         store_synchronous=store_synchronous,
         sync_mode=sync_mode,
+        body_bytes=body_bytes,
+        query=query,
     )
 
 
 @dataclass(frozen=True)
 class GeneratedFiles:
-    """What `generate()` produces: the ReCefore config dict plus one agent config dict per agent host."""
+    """What `generate()` produces: the ReCefore config dict plus one agent config dict per agent host.
+
+    `body_publisher_config` is the body publisher's JSON config, or None when the
+    experiment has no `body_bytes` and so no per-record bodies.
+    """
 
     recefore_config: dict
     agent_configs: dict[str, dict]  # node name -> agent JSON config
+    body_publisher_config: dict | None = None
 
 
 def _build_recefore_config(spec: ExperimentSpec, config_dir_abspath: str) -> dict:
@@ -997,6 +1130,10 @@ def _build_recefore_config(spec: ExperimentSpec, config_dir_abspath: str) -> dic
     passthrough_events = [{"at": e.at, "type": e.type, **e.fields} for e in spec.events]
 
     prefix_routes = {f"ccnx:/semidx/{spec.group}/{_node_name(h)}": h for h in spec.agents}
+    # The per-record bodies have no put event behind them, which is what routes
+    # the one seed body, so one prefix route carries Interests for all of them.
+    if spec.body_bytes is not None:
+        prefix_routes[body_prefix(spec.publisher.host)] = spec.publisher.host
 
     config_path_template = f"{config_dir_abspath}/" + "{node}.json"
     host_apps = [
@@ -1021,6 +1158,31 @@ def _build_recefore_config(spec: ExperimentSpec, config_dir_abspath: str) -> dic
             "log": "{node_dir}/semindex_agent.log",
         }
     ]
+    # 2026-12-08 (ADR 0007): the per-record bodies are put by a host app of their
+    # own, not by ReCefore put events. In autotest mode ReCefore runs every put in
+    # a seed batch that must finish before any other event starts, so a put at a
+    # record's time would hold back every link event until the last record.
+    if spec.body_bytes is not None:
+        host_apps.append(
+            {
+                "hosts": [spec.publisher.host],
+                "argv": [
+                    SEMINDEX_VENV_PYTHON,
+                    "-m",
+                    "semindex.bodypub",
+                    "--config",
+                    f"{config_dir_abspath}/{body_publisher_config_name(spec.publisher.host)}",
+                    "--t0-ms",
+                    "{t0_ms}",
+                    "--cefore-conf-dir",
+                    "{cefore_conf_dir}",
+                    "--out",
+                    "{node_dir}/semindex/" + BODY_PUTS_FILE_NAME,
+                ],
+                "env": {"PYTHONPATH": SEMINDEX_SRC_DIR},
+                "log": "{node_dir}/semindex_bodypub.log",
+            }
+        )
 
     return {
         "hosts": spec.hosts,
@@ -1048,11 +1210,15 @@ def _build_recefore_config(spec: ExperimentSpec, config_dir_abspath: str) -> dic
 def _build_agent_config(spec: ExperimentSpec, host: int) -> dict:
     """Build one agent host's JSON config (written out as `<name>/<node>.json`)."""
     node = _node_name(host)
-    content_name = _content_name_for(host, spec.publisher)
+    entries = spec.schedule.get(host, ())
+    if spec.body_bytes is not None and host == spec.publisher.host:
+        content_names = [body_uri(host, seq) for seq in creation_seqs([e.at_s for e in entries])]
+    else:
+        content_names = [_content_name_for(host, spec.publisher)] * len(entries)
 
     schedule = [
         {"at_s": e.at_s, "content_name": content_name, "zone": e.zone, "disaster": e.disaster, "media": e.media}
-        for e in spec.schedule.get(host, ())
+        for e, content_name in zip(entries, content_names)
     ]
     probes = []
     for p in spec.probes.get(host, ()):
@@ -1134,6 +1300,11 @@ def _build_agent_config(spec: ExperimentSpec, host: int) -> dict:
     # made without full mode is byte for byte what it was before the key existed.
     if spec.sync_mode == "full":
         config["sync_mode"] = "full"
+    # 2026-12-08: only on the query host, so every other config, and every config
+    # of an experiment without a query, stays byte for byte what it was.
+    if spec.query is not None and host == spec.query.host:
+        config["query_origin"] = _node_name(spec.query.origin)
+        config["query_filter"] = dict(spec.query.filter)
 
     drop_rec = spec.fault.get(host, ())
     if drop_rec:
@@ -1154,7 +1325,31 @@ def generate(spec: ExperimentSpec, config_dir_abspath: str) -> GeneratedFiles:
     return GeneratedFiles(
         recefore_config=_build_recefore_config(spec, config_dir_abspath),
         agent_configs={_node_name(h): _build_agent_config(spec, h) for h in spec.agents},
+        body_publisher_config=_build_body_publisher_config(spec, config_dir_abspath),
     )
+
+
+def _build_body_publisher_config(spec: ExperimentSpec, config_dir_abspath: str) -> dict | None:
+    """Build the body publisher's config (written out as `<name>/<node>.bodies.json`), or None without bodies.
+
+    One put per publisher record, at the record's own at_s and under the same
+    name its record carries, with the seed put's expiry and cache time.
+    """
+    if spec.body_bytes is None:
+        return None
+    host = spec.publisher.host
+    entries = spec.schedule.get(host, ())
+    seqs = creation_seqs([e.at_s for e in entries])
+    return {
+        "file": f"{config_dir_abspath}/{BODY_FILE_NAME}",
+        "expiry": spec.publisher.expiry,
+        "cache_time": spec.publisher.cache_time,
+        # In seq order, which is creation order: the publisher works through them front to back.
+        "puts": [
+            {"at_s": e.at_s, "uri": body_uri(host, seq)}
+            for seq, e in sorted(zip(seqs, entries), key=lambda pair: pair[0])
+        ],
+    }
 
 
 def write_experiment(experiment_path: str, outdir: str) -> list[str]:
@@ -1162,7 +1357,8 @@ def write_experiment(experiment_path: str, outdir: str) -> list[str]:
 
     Writes `<outdir>/<name>.yaml` and `<outdir>/<name>/<node>.json` for
     every agent host. `outdir` is created if missing; `<outdir>/<name>`
-    (the per-node config directory) likewise.
+    (the per-node config directory) likewise. With `body_bytes`, also writes
+    the body publisher's `<name>/<node>.bodies.json` and the body file it puts.
     """
     with open(experiment_path, "r", encoding="utf-8") as f:
         raw = json.load(f)
@@ -1191,7 +1387,25 @@ def write_experiment(experiment_path: str, outdir: str) -> list[str]:
             f.write("\n")
         written.append(node_path)
 
+    if generated.body_publisher_config is not None:
+        bodies_path = os.path.join(config_dir_abspath, body_publisher_config_name(spec.publisher.host))
+        with open(bodies_path, "w", encoding="utf-8") as f:
+            json.dump(generated.body_publisher_config, f, indent=2, sort_keys=True)
+            f.write("\n")
+        written.append(bodies_path)
+        body_path = os.path.join(config_dir_abspath, BODY_FILE_NAME)
+        with open(body_path, "wb") as f:
+            f.write(body_content(spec.body_bytes))
+        written.append(body_path)
+
     return written
+
+
+def body_content(size: int) -> bytes:
+    """The `size` bytes every per-record body holds: one fixed printable pattern, so a
+    fetched body can be checked by eye and two runs of one size put the same bytes."""
+    pattern = b"semindex-body\n"
+    return (pattern * (size // len(pattern) + 1))[:size]
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

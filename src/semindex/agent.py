@@ -30,6 +30,7 @@ import random
 import signal
 import sys
 import time
+from collections import deque
 from dataclasses import dataclass
 from typing import Callable
 
@@ -38,6 +39,12 @@ from semindex.cefpyco_transport import DEFAULT_RECEIVE_TIMEOUT_MS, CefpycoHandle
 from semindex.decider import load_poll_decider
 from semindex.engine import StatePollPolicy, StatePollRule, SyncConfig, SyncEngine
 from semindex.store import DEFAULT_STORE_SYNCHRONOUS, STORE_SYNCHRONOUS_MODES, Store
+
+# How long a failed query body fetch waits before rejoining the back of the queue.
+# Above 1 s on purpose: Cefore v0.12's PIT absorbs a same-name Interest until the
+# first one's lifetime + 1 s, and the failure is only seen once that lifetime has
+# passed, so a quicker retry would be swallowed without reaching the publisher.
+BODY_FETCH_RETRY_WAIT_S = 2.0
 
 # cefpyco_smoke's own default Interest lifetime for a chunk fetch
 # (/home/lab_shared/cefpyco/semindex_smoke/chunk_fetch.py); reused here as
@@ -98,6 +105,10 @@ class AgentConfig:
     # The index.db `PRAGMA synchronous` mode; NORMAL unless the config names
     # another (see Store.__init__ and DEFAULT_STORE_SYNCHRONOUS).
     store_synchronous: str = DEFAULT_STORE_SYNCHRONOUS
+    # The origin whose stored records the query watches, and the attrs they must
+    # equal; both None when the config sets no query (see _validate_query).
+    query_origin: str | None = None
+    query_filter: dict[str, str] | None = None
 
 
 # The SyncConfig fields an agent config may override; map.md's "時間・サ
@@ -151,6 +162,8 @@ _ALLOWED_KEYS = (
         "state_poll_rule",
         "state_poll_decider",
         "sync_mode",
+        "query_origin",
+        "query_filter",
         # A Store setting, not a SyncConfig field, so it is not in
         # _SYNC_OVERRIDE_KEYS; nor is it numeric, so not in _AGENT_NUMERIC_KEYS.
         "store_synchronous",
@@ -618,6 +631,40 @@ def _validate_sync_mode(
     return value
 
 
+def _validate_query(raw, *, node: str, have_probes: bool) -> tuple[str | None, dict[str, str] | None]:
+    """Validate the optional `query_origin`/`query_filter` pair (2026-12-08), or (None, None).
+
+    Both or neither. The filter maps attrs to the values a record must hold, as a
+    probe's attrs do, and an empty one matches every record. The origin must be
+    another node: this node's own records are created here, never stored as
+    received, so a query on them could never match. A query cannot share a node
+    with probes: the transport holds one content fetch at a time, and the two
+    queues taking turns would move when the probes' fetches run. Checked last, so
+    no earlier key's diagnostic changes for a config that also sets these.
+    """
+    if "query_origin" not in raw and "query_filter" not in raw:
+        return None, None
+    if "query_filter" not in raw:
+        raise ConfigError("query_origin requires query_filter")
+    if "query_origin" not in raw:
+        raise ConfigError("query_filter requires query_origin")
+    origin = _check_name_component(raw["query_origin"], "query_origin")
+    if origin == node:
+        raise ConfigError("query_origin must not be the node itself")
+    filter_raw = raw["query_filter"]
+    if not isinstance(filter_raw, dict):
+        raise ConfigError("query_filter must be an object")
+    vocab_by_field = {"zone": schema.ZONES, "disaster": schema.DISASTERS, "media": schema.MEDIA}
+    unknown = sorted(set(filter_raw) - set(vocab_by_field))
+    if unknown:
+        raise ConfigError(f"query_filter has unknown key: {unknown[0]!r}")
+    for field_name in sorted(filter_raw):
+        _check_attr_value(filter_raw[field_name], f"query_filter.{field_name}", vocab_by_field[field_name])
+    if have_probes:
+        raise ConfigError("query_filter cannot be combined with probes")
+    return origin, dict(filter_raw)
+
+
 def _validate_seed(raw, *, required_by: str | None) -> int | None:
     """Validate the optional run `seed`; `required_by` names the policy key that
     actually draws from it, when one is set."""
@@ -784,6 +831,7 @@ def validate_config(raw) -> AgentConfig:
     )
     if sync_mode is not None:
         sync_overrides["sync_mode"] = sync_mode
+    query_origin, query_filter = _validate_query(raw, node=node, have_probes=bool(probes))
 
     return AgentConfig(
         node=node,
@@ -802,6 +850,8 @@ def validate_config(raw) -> AgentConfig:
         counters_snapshot_at_s=counters_snapshot_at_s,
         seed=seed,
         store_synchronous=store_synchronous,
+        query_origin=query_origin,
+        query_filter=query_filter,
     )
 
 
@@ -1052,6 +1102,15 @@ class Agent:
         # see _drain_probes.
         self._fetching: dict | None = None
 
+        # The query's body fetches (2026-12-08), each item a record's origin, seq,
+        # content_name and the number of its next attempt: the items waiting their
+        # turn (FIFO), the failed ones waiting out BODY_FETCH_RETRY_WAIT_S before
+        # rejoining the back of that queue (ready time, item), and the one whose
+        # fetch the transport holds. Nothing here when the config sets no query.
+        self._body_queue: deque[dict] = deque()
+        self._body_cooling: list[tuple[float, dict]] = []
+        self._body_fetching: dict | None = None
+
     def request_stop(self) -> None:
         """Ask the loop to exit after its current step; safe to call from a signal handler."""
         self._stop_requested = True
@@ -1253,9 +1312,76 @@ class Agent:
         self._pending_snapshots = []
 
     def _drain_engine_events(self) -> None:
-        """Flush every event the engine has queued since the last drain."""
+        """Flush every event the engine has queued since the last drain, matching
+        each newly stored record against the query as it goes."""
         for event in self._engine.drain_events():
             self._events.write(event)
+            if event["event"] == "record_stored":
+                self._match_query(event)
+
+    def _match_query(self, stored: dict) -> None:
+        """Log query_match and queue a body fetch when the record `stored` announces
+        comes from the query's origin and holds every filter value; else do nothing.
+
+        record_stored is emitted only for a record this node did not hold yet,
+        whether it came by record fetch or snapshot page, so each record matches
+        at most once. query_match carries the store's own ts_ms, the instant the
+        record became known here.
+        """
+        if self._config.query_origin is None or stored["origin"] != self._config.query_origin:
+            return
+        record = schema.decode(self._store.get_record(stored["origin"], stored["seq"]))
+        if any(getattr(record, field_name) != value for field_name, value in self._config.query_filter.items()):
+            return
+        self._events.write(
+            {
+                "event": "query_match",
+                "ts_ms": stored["ts_ms"],
+                "origin": record.origin,
+                "seq": record.seq,
+                "content_name": record.content_name,
+            }
+        )
+        self._body_queue.append(
+            {"origin": record.origin, "seq": record.seq, "content_name": record.content_name, "attempt": 1}
+        )
+
+    def _drain_body_fetches(self, now: float) -> None:
+        """Settle a finished query body fetch, return cooled-off retries to the back of
+        the queue, then start the queue's next fetch if none is in flight.
+
+        One fetch at a time, as for probes: the transport holds a single fetch.
+        A stop request leaves the queue as it is, so a stopping life starts no
+        fresh fetch.
+        """
+        self._settle_body_fetch(now)
+        cooled = [item for ready_at, item in self._body_cooling if ready_at <= now]
+        self._body_cooling = [(ready_at, item) for ready_at, item in self._body_cooling if ready_at > now]
+        self._body_queue.extend(cooled)
+        if self._stop_requested or self._body_fetching is not None or not self._body_queue:
+            return
+        item = self._body_queue.popleft()
+        self._transport.start_fetch(item["content_name"], chunk_lifetime_ms=self._config.chunk_lifetime_ms)
+        self._body_fetching = item
+
+    def _settle_body_fetch(self, now: float) -> None:
+        """Write body_fetch for the in-flight query fetch once it has a result, and set
+        a failed one aside to retry after BODY_FETCH_RETRY_WAIT_S; a no-op otherwise.
+
+        Every attempt gets its own line: the analysis judges a deadline later from
+        these, so none is decided here.
+        """
+        if self._body_fetching is None:
+            return
+        result = self._transport.take_fetch_result()
+        if result is None:
+            return
+        success, total_bytes = result
+        item = self._body_fetching
+        self._body_fetching = None
+        self._events.write({"event": "body_fetch", **item, "success": success, "bytes": total_bytes})
+        if not success:
+            self._body_cooling.append((now + BODY_FETCH_RETRY_WAIT_S, {**item, "attempt": item["attempt"] + 1}))
 
     def step(self) -> None:
         """One loop iteration: capture/emit any due counters_snapshot, stop if
@@ -1325,6 +1451,7 @@ class Agent:
         self._drain_probes(now)
         self._emit_pending_snapshots()
         self._drain_engine_events()
+        self._drain_body_fetches(now)
 
     def run(self) -> None:
         """Loop step() until request_stop() has been called, then shut down."""
@@ -1352,7 +1479,8 @@ class Agent:
         as when the fetch blocked inside the step, every probe that started
         a fetch has its probe_retrieved before this life's `counters` line.
         A fetch that had already finished but was not yet written keeps its
-        own result.
+        own result. A query body fetch (2026-12-08) is ended the same way, as
+        its last body_fetch line.
 
         2026-11-27: a poll decider is closed here, after the engine's own events are
         drained and before the `counters` line, so a `close()` that raises leaves no
@@ -1371,6 +1499,7 @@ class Agent:
         """
         self._transport.abort_fetch()
         self._settle_probe_fetch()
+        self._settle_body_fetch(self._transport.now())
         self._emit_pending_snapshots()
         if self._poll_decider is not None:
             self._engine.collect_decider_answers(self._transport.now())
