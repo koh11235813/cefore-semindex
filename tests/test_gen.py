@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from semindex import gen, schema
-from semindex.agent import load_config
+from semindex.agent import load_config, validate_config
 from semindex.gen import (
     ExperimentError,
     generate,
@@ -1059,3 +1059,51 @@ def test_parse_experiment_rejects_a_state_poll_decider_without_choices_or_redeci
     with pytest.raises(ExperimentError) as exc_info:
         parse_experiment(raw)
     assert str(exc_info.value) == message
+
+
+# -- sync_mode (2026-12-08, ADR 0006) --
+
+
+def test_sync_mode_full_reaches_every_agent_config_and_diff_writes_nothing():
+    """"full" is written into each agent config, and the result loads as a full-mode agent;
+    "diff" or no key leaves every agent config exactly as without it."""
+    plain = generate(parse_experiment(_minimal_raw()), "/cfg").agent_configs
+    diff = generate(parse_experiment(_minimal_raw(sync_mode="diff")), "/cfg").agent_configs
+    full = generate(parse_experiment(_minimal_raw(sync_mode="full")), "/cfg").agent_configs
+    assert diff == plain
+    assert full == {node: {**config, "sync_mode": "full"} for node, config in plain.items()}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"sync_mode": "partial"}, 'sync_mode must be "diff" or "full"'),
+        ({"sync_mode": 1}, 'sync_mode must be "diff" or "full"'),
+        (
+            {"sync_mode": "full", "state_poll_policy": {"intervals_s": [2.0], "jitter_frac": [0.1]}},
+            "sync_mode full cannot be combined with state_poll_policy",
+        ),
+        (
+            {
+                "sync_mode": "full",
+                "state_poll_rule": {"i_min_s": 1.0, "factor": 2.0, "i_max_s": 4.0, "jitter_frac": 0.1, "on_timeout": "keep"},
+            },
+            "sync_mode full cannot be combined with state_poll_rule",
+        ),
+        (
+            {"sync_mode": "full", "state_poll_interval_choices_s": [2.0], "state_poll_choice_redecide": True},
+            "sync_mode full cannot be combined with state_poll_choice_redecide",
+        ),
+    ],
+)
+def test_parse_experiment_rejects_a_bad_sync_mode(overrides: dict, message: str):
+    """The agent's own rule, refused at generation with the agent's exact message."""
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(_minimal_raw(**overrides))
+    assert str(exc_info.value) == message
+
+
+def test_a_generated_full_sync_mode_config_validates_as_a_full_mode_agent():
+    """The agent accepts what gen writes for full mode."""
+    configs = generate(parse_experiment(_minimal_raw(sync_mode="full")), "/cfg").agent_configs
+    assert validate_config(configs["h0"]).sync_overrides["sync_mode"] == "full"

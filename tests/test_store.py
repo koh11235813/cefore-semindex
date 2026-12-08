@@ -301,3 +301,37 @@ def test_a_synchronous_mode_outside_the_three_names_is_refused(tmp_path: Path, m
     with pytest.raises(ValueError) as excinfo:
         Store(tmp_path / "store.db", synchronous=mode)
     assert str(excinfo.value) == "synchronous must be one of ['FULL', 'NORMAL', 'OFF']"
+
+
+def _store_with(tmp_path: Path, keys: list[tuple[str, int]]) -> Store:
+    """A store holding one record for each (origin, seq) in `keys`, inserted in the order given."""
+    store = Store(tmp_path / "store.db")
+    for origin, seq in keys:
+        payload, digest = _payload_and_hash(seq, origin)
+        store.append_received(origin, seq, payload, digest)
+    return store
+
+
+def test_records_after_reads_in_origin_seq_order_from_a_position(tmp_path: Path):
+    """Rows come in (origin, seq) order whatever order they were inserted in, strictly after
+    the given key, at most `limit` of them, each with its stored bytes."""
+    store = _store_with(tmp_path, [("h1", 2), ("h0", 10), ("h1", 1), ("h0", 9)])
+    assert [(o, s) for o, s, _ in store.records_after(None, 10)] == [("h0", 9), ("h0", 10), ("h1", 1), ("h1", 2)]
+    assert [(o, s) for o, s, _ in store.records_after(("h0", 9), 2)] == [("h0", 10), ("h1", 1)]
+    assert [(o, s) for o, s, _ in store.records_after(("h0", 10), 10)] == [("h1", 1), ("h1", 2)]
+    assert store.records_after(("h1", 2), 10) == []
+    origin, seq, payload = store.records_after(None, 1)[0]
+    assert payload == store.get_record(origin, seq)
+
+
+def test_records_after_neither_skips_nor_repeats_a_record_inserted_while_paging(tmp_path: Path):
+    """A position survives the store growing between reads: a record inserted ahead of it is
+    reached, one inserted behind it is not, and none is returned twice."""
+    store = _store_with(tmp_path, [("h0", 1), ("h0", 3), ("h1", 1)])
+    first = store.records_after(None, 2)
+    assert [(o, s) for o, s, _ in first] == [("h0", 1), ("h0", 3)]
+    for origin, seq in (("h0", 2), ("h0", 4)):
+        payload, digest = _payload_and_hash(seq, origin)
+        store.append_received(origin, seq, payload, digest)
+    rest = store.records_after(first[-1][:2], 10)
+    assert [(o, s) for o, s, _ in rest] == [("h0", 4), ("h1", 1)]

@@ -2747,3 +2747,60 @@ def test_shutdown_s_decider_counts_row_carries_the_unanswered_deferral_s_own_sta
         "unanswered": 1,
         "unanswered_asked": [{"neighbor": "h1", "poll_epoch_ms": 100, "asked_ms": 400}],
     }
+
+
+# -- sync_mode (2026-12-08, ADR 0006) ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"sync_mode": "FULL"}, 'sync_mode must be "diff" or "full"'),
+        ({"sync_mode": True}, 'sync_mode must be "diff" or "full"'),
+        ({"sync_mode": ["full"]}, 'sync_mode must be "diff" or "full"'),
+        ({"sync_mode": "full", "state_poll_policy": _POLICY, "seed": 1}, "sync_mode full cannot be combined with state_poll_policy"),
+        ({"sync_mode": "full", "state_poll_rule": _RULE, "seed": 1}, "sync_mode full cannot be combined with state_poll_rule"),
+        (
+            {"sync_mode": "full", "state_poll_interval_choices_s": [2.0], "state_poll_choice_redecide": True, "seed": 1},
+            "sync_mode full cannot be combined with state_poll_choice_redecide",
+        ),
+        (
+            {
+                "sync_mode": "full",
+                "state_poll_interval_choices_s": _DECIDER_CHOICES,
+                "state_poll_choice_redecide": True,
+                "state_poll_decider": _DECIDER,
+                "seed": 1,
+            },
+            "sync_mode full cannot be combined with state_poll_decider",
+        ),
+    ],
+)
+def test_validate_config_rejects_a_bad_sync_mode(overrides: dict, message: str):
+    """An unknown mode, or full mode beside a poll mode that re-decides on a state reply,
+    is refused with its exact diagnostic."""
+    raw = {**_minimal_raw(), **overrides}
+    with pytest.raises(ConfigError) as exc_info:
+        validate_config(raw)
+    assert str(exc_info.value) == message
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {},
+        {"state_poll_interval_choices_s": [2.0, 5.0], "seed": 1},
+        {"state_poll_interval_choices_s": [2.0], "state_poll_choice_redecide": False, "seed": 1},
+    ],
+)
+def test_validate_config_passes_full_sync_mode_to_the_engine_with_send_time_intervals(overrides: dict):
+    """Full mode with stage 1's interval or with choices (redecide off) reaches SyncConfig."""
+    config = validate_config({**_minimal_raw(), "sync_mode": "full", **overrides})
+    assert build_sync_config(config).sync_mode == "full"
+
+
+def test_validate_config_leaves_sync_mode_at_diff_when_absent_or_diff():
+    """Absent means the engine's default, diff; an explicit "diff" is accepted and means the same."""
+    assert "sync_mode" not in validate_config(_minimal_raw()).sync_overrides
+    assert build_sync_config(validate_config(_minimal_raw())).sync_mode == "diff"
+    assert build_sync_config(validate_config({**_minimal_raw(), "sync_mode": "diff"})).sync_mode == "diff"

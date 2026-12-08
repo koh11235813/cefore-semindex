@@ -19,7 +19,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Callable
 
-from semindex import holder_state, names, schema
+from semindex import holder_state, names, schema, snapshot
 from semindex.store import Store
 from semindex.tracker import Tracker
 from semindex.transport import Response, Transport
@@ -137,6 +137,13 @@ class SyncConfig:
     # state_poll_interval_choices_s and state_poll_choice_redecide = True, since a
     # decider that is never asked at a resolution could not be the thing polling.
     state_poll_decider: dict | None = None
+    # 2026-12-08 (ADR 0006): "full" replaces each state poll with a paged snapshot
+    # of the neighbor's whole index and fetches no record by its own name, so the
+    # bytes a run measures are those of re-sending the index every period. "diff"
+    # (the default) runs none of that code. Trusted as given: agent.py refuses it
+    # beside every poll mode that re-decides on a state reply (a policy, a rule,
+    # state_poll_choice_redecide, a decider), since no state reply ever arrives.
+    sync_mode: str = "diff"
     interest_lifetime_ms: int = 2000
     # 2026-10-23: matches tracker.DEFAULT_BACKOFF_INITIAL_S -- see that
     # constant's comment for why 1s let the first retry land inside
@@ -319,6 +326,24 @@ class _PollReplies:
         return "pending"
 
 
+# How many stored records a holder reads per query while filling one snapshot
+# page: more than a page of the smallest records holds, so a page is almost
+# always one query.
+_SNAPSHOT_READ_BATCH = 64
+
+
+@dataclass
+class _Snapshot:
+    """One neighbor's snapshot in progress (sync_mode "full"): its start, the one page
+    Interest outstanding and when it went out, and how much has come back so far."""
+
+    epoch_ms: int
+    page_name: str
+    page_sent_at: float
+    pages: int = 0
+    records: int = 0
+
+
 class SyncEngine:
     """The per-node Sync agent core: requester toward its neighbors, holder for itself."""
 
@@ -441,6 +466,9 @@ class SyncEngine:
             "overlap": 0,
             "orphan": 0,
         }
+        # 2026-12-08: sync_mode "full" only -- the snapshot each neighbor is being
+        # paged through right now; a neighbor with none is between snapshots.
+        self._snapshots: dict[str, _Snapshot] = {}
         self._events: list[dict] = []
         self._transport.register(names.registration_prefix(config.group, config.node))
         # Seed the tracker with whatever this node already holds (e.g.
@@ -562,6 +590,9 @@ class SyncEngine:
         """
         self.collect_decider_answers(now)
         for neighbor in self._config.neighbors:
+            if self._config.sync_mode == "full":
+                self._tick_snapshot(neighbor, now)
+                continue
             if self._redecides_on_resolution():
                 self._resolve_timed_out_poll(neighbor, now)
             due_at = self._next_state_poll.get(neighbor, now)
@@ -569,10 +600,38 @@ class SyncEngine:
                 self._send_state_request(neighbor, now)
             self._send_fetch_plan(neighbor, now)
 
+    def _tick_snapshot(self, neighbor: str, now: float) -> None:
+        """sync_mode "full": abandon `neighbor`'s snapshot if its outstanding page has
+        passed its lifetime, then start the next snapshot if one is due and none is running.
+
+        The page deadline is judged from the clock, by the transport's own rule
+        (send time + lifetime <= now), for the reason _PollReplies gives. A start
+        that falls due while a snapshot is still running waits for it to end rather
+        than cutting it short: a snapshot longer than the period then runs back to
+        back with the next, instead of never completing.
+        """
+        running = self._snapshots.get(neighbor)
+        if running is not None:
+            if running.page_sent_at + self._config.interest_lifetime_ms / 1000.0 > now:
+                return
+            self._end_snapshot(neighbor, now, cause="timeout")
+        if now >= self._next_state_poll.get(neighbor, now):
+            self._send_state_request(neighbor, now)
+
     def _send_state_request(self, neighbor: str, now: float) -> None:
-        """Send one state-request Interest to `neighbor` and schedule its next poll."""
+        """Send one state-request Interest to `neighbor` and schedule its next poll.
+
+        2026-12-08: under sync_mode "full" the Interest is instead the first page of
+        a snapshot, and everything else -- the interval draw, the poll's reply
+        bookkeeping, the `state_poll` row -- is the same, so a full-mode run counts
+        and logs its snapshot starts exactly as a diff-mode run does its polls.
+        """
         epoch_ms = round(now * 1000)
-        name = names.build_state_name(self._config.group, neighbor, self._config.node, epoch_ms)
+        if self._config.sync_mode == "full":
+            name = names.build_snapshot_name(self._config.group, neighbor, self._config.node, epoch_ms, None)
+            self._snapshots[neighbor] = _Snapshot(epoch_ms=epoch_ms, page_name=name, page_sent_at=now)
+        else:
+            name = names.build_state_name(self._config.group, neighbor, self._config.node, epoch_ms)
         self._transport.send_interest(name, self._config.interest_lifetime_ms)
         replies = self._poll_replies.setdefault(neighbor, _PollReplies())
         lifetime_s = self._config.interest_lifetime_ms / 1000.0
@@ -1344,6 +1403,17 @@ class SyncEngine:
             self._fail_fetch(parsed.origin, parsed.seq, neighbor, now)
             return
 
+        self._store_received(record, payload, neighbor, now)
+
+    def _store_received(self, record: schema.IndexRecord, payload: bytes, holder: str, now: float) -> None:
+        """Store one validated record `holder` sent, log what became of it, and retire
+        any fetch it satisfies: shared by a record fetch and a snapshot page, so both
+        store, conflict and log a record the same way.
+
+        `payload` must be the bytes `record` was decoded from: the content hash is
+        computed over them, so the same record reaching this node both ways is one
+        duplicate, never a conflict.
+        """
         digest = schema.content_hash(payload)
         result = self._store.append_received(record.origin, record.seq, payload, digest)
         # 2026-10-23 fix: ts_ms is stamped here from `now` -- the engine's
@@ -1378,8 +1448,71 @@ class SyncEngine:
         self._tracker.observe_held(record.origin, progress.hi, progress.extra)
         if result.stored:
             self._emit(
-                {"event": "record_stored", "ts_ms": ts_ms, "origin": record.origin, "seq": record.seq, "holder": neighbor}
+                {"event": "record_stored", "ts_ms": ts_ms, "origin": record.origin, "seq": record.seq, "holder": holder}
             )
+
+    def on_snapshot_page(self, name: str, payload: bytes, now: float) -> None:
+        """A neighbor's reply to a snapshot-page Interest arrived (sync_mode "full").
+
+        A first page answers the poll its snapshot was started as, whatever it
+        holds, as any state reply does. Every record of a page that decodes is
+        stored through the same path as a fetched record, including records this
+        node already holds -- re-sending them is what full mode measures. Only the
+        page the neighbor's running snapshot is waiting for moves that snapshot on:
+        the next page is asked for at once, one page in flight per neighbor, and a
+        `last` page completes it. A page that fails to decode abandons it until the
+        next period. A page from a snapshot already abandoned still has its records
+        stored, but asks for nothing further.
+        """
+        try:
+            parsed = names.parse(name)
+        except names.MalformedNameError:
+            return
+        if not isinstance(parsed, names.SnapshotName):
+            return
+        neighbor = parsed.holder
+        running = self._snapshots.get(neighbor)
+        current = running is not None and running.page_name == name
+        replies = self._poll_replies.get(neighbor)
+        if parsed.after is None and replies is not None:
+            replies.replied(parsed.epoch_ms, now, self._config.interest_lifetime_ms / 1000.0)
+        try:
+            records, next_after = snapshot.decode_page(payload, parsed.after)
+        except snapshot.SnapshotPageError:
+            if current:
+                self._end_snapshot(neighbor, now, cause="rejected")
+            return
+        for record, data in records:
+            self._store_received(record, data, neighbor, now)
+        if not current:
+            return
+        running.pages += 1
+        running.records += len(records)
+        if next_after is None:
+            self._end_snapshot(neighbor, now)
+            return
+        page_name = names.build_snapshot_name(
+            self._config.group, neighbor, self._config.node, running.epoch_ms, next_after
+        )
+        running.page_name = page_name
+        running.page_sent_at = now
+        self._transport.send_interest(page_name, self._config.interest_lifetime_ms)
+
+    def _end_snapshot(self, neighbor: str, now: float, *, cause: str | None = None) -> None:
+        """End `neighbor`'s running snapshot: `snapshot_done` when `cause` is None, else
+        `snapshot_abandoned` with why ("timeout" or "rejected")."""
+        running = self._snapshots.pop(neighbor)
+        event = {
+            "event": "snapshot_done" if cause is None else "snapshot_abandoned",
+            "ts_ms": round(now * 1000),
+            "neighbor": neighbor,
+            "epoch_ms": running.epoch_ms,
+            "pages": running.pages,
+            "records": running.records,
+        }
+        if cause is not None:
+            event["cause"] = cause
+        self._emit(event)
 
     def on_fetch_timeout(self, name: str, now: float) -> None:
         """A record-fetch Interest for `name` got no Data back in time.
@@ -1393,9 +1526,10 @@ class SyncEngine:
         except names.MalformedNameError:
             return
         if not isinstance(parsed, names.RecordName):
-            # CefpycoTransport also reports state-poll deadlines here. They are
-            # left alone on purpose: _PollReplies judges state-poll timeouts from
-            # the clock at decision time (see its docstring for why).
+            # CefpycoTransport also reports state-poll deadlines here, and since
+            # 2026-12-08 snapshot-page deadlines. They are left alone on purpose:
+            # _PollReplies and _tick_snapshot judge those timeouts from the clock
+            # (see _PollReplies' docstring for why).
             return
         neighbor = parsed.holder
         # 2026-10-23 fix: ts_ms from `now`, same reasoning as on_record above.
@@ -1456,6 +1590,15 @@ class SyncEngine:
             payload = holder_state.encode(self._store.all_progress())
             return Response(payload, self._config.state_data_expiry_s, self._config.state_data_cache_time_s)
 
+        if isinstance(parsed, names.SnapshotName):
+            if parsed.holder != self._config.node:
+                return None
+            # Served in either sync mode, and with the state reply's freshness: a
+            # page under one cursor changes as records arrive, so no Content Store
+            # may answer for it later.
+            payload = snapshot.encode_page(self._held_records_after(parsed.after))
+            return Response(payload, self._config.state_data_expiry_s, self._config.state_data_cache_time_s)
+
         if parsed.holder != self._config.node:
             return None
         key = (parsed.origin, parsed.seq)
@@ -1467,3 +1610,13 @@ class SyncEngine:
         if payload is None:
             return None
         return Response(payload, self._config.record_data_expiry_s, self._config.record_data_cache_time_s)
+
+    def _held_records_after(self, after: tuple[str, int] | None):
+        """Yield this node's held records after `after` in (origin, seq) order, reading
+        the store a batch at a time only as far as the caller consumes."""
+        while True:
+            batch = self._store.records_after(after, _SNAPSHOT_READ_BATCH)
+            yield from batch
+            if len(batch) < _SNAPSHOT_READ_BATCH:
+                return
+            after = batch[-1][:2]

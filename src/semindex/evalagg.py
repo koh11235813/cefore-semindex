@@ -76,7 +76,11 @@ plotting tool can read a table directly, no reshaping:
   (`state_poll_late_reply` events). The last four stay 0 for a run whose
   agents re-decided nothing -- no state_poll_policy, no state_poll_rule and
   (2026-11-22) no state_poll_choice_redecide -- and never logged them. Same inclusive window
-  cut on each line's ts_ms as decisions.csv (see `_poll_rows`).
+  cut on each line's ts_ms as decisions.csv (see `_poll_rows`). 2026-12-08: in a
+  sync_mode "full" run (ADR 0006) `polls_sent` counts snapshot starts, which the
+  engine logs as `state_poll` lines, and `state_rx` is 0, since no state reply
+  exists there; snapshot outcomes are the `snapshot_done`/`snapshot_abandoned`
+  events, which this table does not read.
 
 t0 (map.md "計測の窓"): every agent's own `elapsed_s` is `now -
 t0_ms/1000`, and `t0_ms` only ever reaches the agent as a CLI override

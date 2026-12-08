@@ -2349,3 +2349,89 @@ def test_run_all_hands_every_run_the_poll_decider(tmp_path: Path, monkeypatch, c
 
     assert capsys.readouterr().out == "p=0.4 seed=1 status=skipped\np=0.4 seed=2 status=skipped\n"
     assert [call["state_poll_decider"] for call in calls] == [_DECIDER, _DECIDER]
+
+
+def test_build_meta_records_sync_mode_only_when_full():
+    """meta.json says "full" for a full-mode run and has no key otherwise, so a diff run keeps
+    the keys every earlier run's meta.json has."""
+
+    def meta(**kwargs):
+        return evalrun._build_meta(
+            p=0.2,
+            seed=1,
+            stage="s8",
+            k=1,
+            state_poll_interval_choices_s=None,
+            state_poll_choice_jitter_frac=None,
+            max_in_flight_per_neighbor=None,
+            store_synchronous=None,
+            state_poll_policy=None,
+            disconnect_duration_s=None,
+            recefore="/nonexistent/recefore",
+            recefore_rc=0,
+            start_s=0.0,
+            end_s=1.0,
+            verdict={"valid": True, "flags": [], "metrics": {}},
+            capture_subprocess=_fake_capture_subprocess,
+            **kwargs,
+        )
+
+    assert meta(sync_mode="full")["sync_mode"] == "full"
+    assert "sync_mode" not in meta()
+    assert "sync_mode" not in meta(sync_mode="diff")
+
+
+def test_main_passes_sync_mode_to_run_all_and_none_when_not_given(tmp_path: Path, monkeypatch):
+    """--sync-mode full reaches run_all; without it, None."""
+    seen: dict = {}
+    monkeypatch.setattr(evalrun, "run_all", lambda *a, **kw: seen.update(kw) or [])
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    base = ["--stage", "s8", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+            str(tmp_path / "recefore"), "--staging", str(staging_parent)]
+    assert evalrun.main(base + ["--sync-mode", "full"]) == 0
+    assert seen["sync_mode"] == "full"
+    seen.clear()
+    assert evalrun.main(base) == 0
+    assert seen["sync_mode"] is None
+
+
+def test_run_all_passes_sync_mode_to_every_run_one(tmp_path: Path, monkeypatch):
+    """run_all hands the mode to each (p, seed) run unchanged."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    seen: list = []
+
+    def fake_run_one(p, seed, *args, **kwargs):
+        seen.append(kwargs["sync_mode"])
+        return evalrun.RunOutcome(p=p, seed=seed, status="skipped")
+
+    monkeypatch.setattr(evalrun, "run_one", fake_run_one)
+    evalrun.run_all(
+        [0.0, 0.2],
+        [1],
+        "s8",
+        str(tmp_path / "store"),
+        str(tmp_path / "recefore"),
+        str(tmp_path / "staging"),
+        capture_subprocess=_fake_capture_subprocess,
+        out=io.StringIO(),
+        sync_mode="full",
+    )
+    assert seen == ["full", "full"]
+
+
+def test_main_refuses_full_sync_mode_beside_a_poll_rule_before_any_run(tmp_path: Path, monkeypatch, capsys):
+    """Full mode beside a mode that re-decides on a state reply is refused once, up front (exit 2)."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    calls: list = []
+    monkeypatch.setattr(evalrun, "run_one", lambda *a, **kw: calls.append(a))
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    rule = '{"i_min_s": 1.0, "factor": 2, "i_max_s": 4.0, "jitter_frac": 0.1, "on_timeout": "keep"}'
+    rc = evalrun.main(
+        ["--stage", "s8", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+         str(tmp_path / "recefore"), "--staging", str(staging_parent), "--sync-mode", "full", "--poll-rule", rule]
+    )
+    assert rc == 2
+    assert calls == []
+    assert capsys.readouterr().err == "semindex.evalrun: sync_mode full cannot be combined with state_poll_rule\n"

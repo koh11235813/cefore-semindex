@@ -161,6 +161,8 @@ class ExperimentSpec:
     state_poll_decider: dict | None
     max_in_flight_per_neighbor: int | None
     store_synchronous: str | None
+    # "diff" or "full", or None if the key was absent (2026-12-08; see parse_sync_mode).
+    sync_mode: str | None
 
 
 _TOP_LEVEL_REQUIRED = (
@@ -190,6 +192,7 @@ _TOP_LEVEL_OPTIONAL = (
     "state_poll_decider",
     "max_in_flight_per_neighbor",
     "store_synchronous",
+    "sync_mode",
 )
 _TOP_LEVEL_ALLOWED = frozenset(_TOP_LEVEL_REQUIRED) | frozenset(_TOP_LEVEL_OPTIONAL)
 
@@ -802,6 +805,34 @@ def parse_store_synchronous(raw) -> str | None:
     return raw
 
 
+def parse_sync_mode(
+    raw, *, have_policy: bool, have_rule: bool, have_redecide: bool, have_decider: bool
+) -> str | None:
+    """Validate the optional `sync_mode` top-level key, or None if absent.
+
+    Forwarded into every generated agent config only when "full", where it pages
+    each neighbor's whole index once per poll instead of polling its state (ADR
+    0006). 2026-12-08: checked here as well as by the agent, with the agent's
+    messages, so a full-mode run beside a poll mode that re-decides on a state
+    reply -- which full mode never receives -- fails at generation, not after a
+    full run.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or raw not in ("diff", "full"):
+        raise ExperimentError('sync_mode must be "diff" or "full"')
+    if raw == "full":
+        for key, present in (
+            ("state_poll_policy", have_policy),
+            ("state_poll_rule", have_rule),
+            ("state_poll_decider", have_decider),
+            ("state_poll_choice_redecide", have_redecide),
+        ):
+            if present:
+                raise ExperimentError(f"sync_mode full cannot be combined with {key}")
+    return raw
+
+
 def parse_experiment(raw: dict) -> ExperimentSpec:
     """Validate an experiment description dict and build the `ExperimentSpec` it describes.
 
@@ -899,6 +930,14 @@ def parse_experiment(raw: dict) -> ExperimentSpec:
     )
     max_in_flight_per_neighbor = parse_max_in_flight_per_neighbor(raw.get("max_in_flight_per_neighbor"))
     store_synchronous = parse_store_synchronous(raw.get("store_synchronous"))
+    # 2026-12-08: last, as in the agent, so no earlier key's diagnostic changes.
+    sync_mode = parse_sync_mode(
+        raw.get("sync_mode"),
+        have_policy=state_poll_policy is not None,
+        have_rule=state_poll_rule is not None,
+        have_redecide=state_poll_choice_redecide is True,
+        have_decider=state_poll_decider is not None,
+    )
 
     all_at_s = [entry.at_s for entries in schedule.values() for entry in entries]
     if all_at_s and min(all_at_s) < MIN_FIRST_RECORD_MARGIN_S:
@@ -932,6 +971,7 @@ def parse_experiment(raw: dict) -> ExperimentSpec:
         state_poll_decider=state_poll_decider,
         max_in_flight_per_neighbor=max_in_flight_per_neighbor,
         store_synchronous=store_synchronous,
+        sync_mode=sync_mode,
     )
 
 
@@ -1090,6 +1130,10 @@ def _build_agent_config(spec: ExperimentSpec, host: int) -> dict:
     # NORMAL; "FULL" must be given to reproduce runs from before then.
     if spec.store_synchronous is not None:
         config["store_synchronous"] = spec.store_synchronous
+    # 2026-12-08: written only for "full", never as an explicit "diff", so a config
+    # made without full mode is byte for byte what it was before the key existed.
+    if spec.sync_mode == "full":
+        config["sync_mode"] = "full"
 
     drop_rec = spec.fault.get(host, ())
     if drop_rec:

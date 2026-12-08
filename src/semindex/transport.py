@@ -3,7 +3,7 @@
 Receiving -- a state or record Data reply arriving, an Interest arriving
 at this node's registered prefix, a fetch timing out -- is not part of
 this protocol. Those are driven from outside by calling the engine's
-on_state / on_record / on_fetch_timeout / handle_interest methods
+on_state / on_snapshot_page / on_record / on_fetch_timeout / handle_interest methods
 directly, from whatever drives the real network (an in-memory one or a
 Cefore-backed one) rather than from this interface. Keeping replies out
 of this protocol is what keeps SyncEngine ignorant of how they get back

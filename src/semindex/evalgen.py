@@ -363,6 +363,7 @@ def validate_settings(
     state_poll_decider: dict | None = None,
     workload: str = DEFAULT_WORKLOAD,
     bw_mbps: float | None = None,
+    sync_mode: str | None = None,
 ) -> None:
     """Reject a records-per-generation count that is not an integer >= 1, a workload
     name that is not one of WORKLOADS, or interval
@@ -374,7 +375,8 @@ def validate_settings(
     gen.parse_state_poll_choice_redecide, gen.parse_state_poll_decider,
     gen.parse_max_in_flight_per_neighbor,
     gen.parse_store_synchronous and gen.parse_bw_mbps), a poll policy or rule given together with choices or j
-    included.
+    included, or a sync mode gen.parse_sync_mode would refuse, full mode beside a
+    poll mode that re-decides on a state reply included.
 
     Public so a sweep can refuse bad settings once, up front, instead of failing
     every (p, seed) run of it the same way.
@@ -425,6 +427,14 @@ def validate_settings(
     gen.parse_store_synchronous(store_synchronous)
     if bw_mbps is not None:
         gen.parse_bw_mbps(bw_mbps, "bw_mbps")
+    # 2026-12-08: last, gen.parse_experiment's order, so no earlier diagnostic changes.
+    gen.parse_sync_mode(
+        sync_mode,
+        have_policy=state_poll_policy is not None,
+        have_rule=state_poll_rule is not None,
+        have_redecide=state_poll_choice_redecide is True,
+        have_decider=state_poll_decider is not None,
+    )
 
 
 def validate_disconnect_duration(p: float, disconnect_duration_s: tuple[float, float] | None) -> None:
@@ -765,6 +775,7 @@ def build_experiment(
     workload: str = DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
     bw_mbps: float | None = None,
+    sync_mode: str | None = None,
 ) -> dict:
     """Build the one `semindex.gen` experiment description this (p, seed, stage) run needs.
 
@@ -817,8 +828,10 @@ def build_experiment(
     range). `bw_mbps` (2026-12-08), a link rate in Mbps, prepends one bw_set
     per link at at = 0 so every link is rate-limited for the whole run; like
     the range it changes only `events` and writes no key of its own, and None
-    schedules no bw_set at all. The defaults give stage 1's schedule and agent
-    configs, byte for byte.
+    schedules no bw_set at all. `sync_mode` (2026-12-08), "full" to have every
+    agent page each neighbor's whole index once per poll instead of polling its
+    state (ADR 0006), is written only when "full"; None or "diff" writes nothing.
+    The defaults give stage 1's schedule and agent configs, byte for byte.
 
     2026-10-29: the agents' own synchronous default changed from SQLite's FULL
     (no PRAGMA issued) to NORMAL. Files generated without `store_synchronous`
@@ -840,6 +853,7 @@ def build_experiment(
         state_poll_decider=state_poll_decider,
         workload=workload,
         bw_mbps=bw_mbps,
+        sync_mode=sync_mode,
     )
     name = f"{stage}_p{_format_p_fixed(p)}_seed{seed}"
     schedule = {str(host): _record_schedule(host, seed, k, workload) for host in RECORD_ORIGIN_HOSTS}
@@ -905,6 +919,10 @@ def build_experiment(
     # its bytes.
     if state_poll_decider is not None:
         raw["state_poll_decider"] = state_poll_decider
+    # 2026-12-08: written only for "full", the redecide knob's rule, so a run made
+    # without full mode stays byte for byte what this module generated before.
+    if sync_mode == "full":
+        raw["sync_mode"] = "full"
     return raw
 
 
@@ -926,6 +944,7 @@ def generate_run(
     workload: str = DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
     bw_mbps: float | None = None,
+    sync_mode: str | None = None,
 ) -> list[str]:
     """Build and write one run's experiment description, ReCefore YAML and agent configs.
 
@@ -950,7 +969,7 @@ def generate_run(
     `k`, `state_poll_interval_choices_s`, `state_poll_choice_jitter_frac`,
     `max_in_flight_per_neighbor`, `store_synchronous`, `state_poll_policy`,
     `state_poll_rule`, `state_poll_choice_redecide`, `state_poll_decider`,
-    `workload`, `disconnect_duration_s` and `bw_mbps` are passed straight to `build_experiment`.
+    `workload`, `disconnect_duration_s`, `bw_mbps` and `sync_mode` are passed straight to `build_experiment`.
 
     Returns every path written, experiment description first.
     """
@@ -971,6 +990,7 @@ def generate_run(
         workload=workload,
         disconnect_duration_s=disconnect_duration_s,
         bw_mbps=bw_mbps,
+        sync_mode=sync_mode,
     )
     gen.parse_experiment(raw)  # raises gen.ExperimentError before any filesystem write
 
@@ -1086,6 +1106,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         dest="bw_mbps",
         help="rate-limit every link to this many Mbps from the start of the run; omit for no limit",
     )
+    parser.add_argument(
+        "--sync-mode",
+        choices=("diff", "full"),
+        default=None,
+        dest="sync_mode",
+        help="full: page each neighbor's whole index every poll instead of fetching only what is missing; "
+        "omit for diff; not with --poll-policy/--poll-rule/--choice-redecide/--poll-decider",
+    )
     return parser.parse_args(argv)
 
 
@@ -1110,6 +1138,7 @@ def main(argv: list[str] | None = None) -> int:
             workload=args.workload,
             disconnect_duration_s=parse_disconnect_duration_arg(args.disconnect_duration_s),
             bw_mbps=args.bw_mbps,
+            sync_mode=args.sync_mode,
         )
     except gen.ExperimentError as exc:
         print(f"semindex.evalgen: {exc}", file=sys.stderr)

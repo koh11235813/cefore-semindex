@@ -598,6 +598,7 @@ def _build_meta(
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None,
     bw_mbps: float | None = None,
+    sync_mode: str | None = None,
     recefore: str,
     recefore_rc: int,
     start_s: float,
@@ -620,7 +621,7 @@ def _build_meta(
     `workload` (the
     record-creation shape, "w0" when the sweep did not ask for another) and
     `disconnect_duration_s` (None = the 5 s slot model) and `bw_mbps` (written only
-    when given, see below) are the
+    when given, see below) and `sync_mode` (written only when "full", see below) are the
     generator settings this run was made with, so the aggregate can tell runs apart by them (runs.csv)
     without re-reading the generated schedule.
 
@@ -687,6 +688,10 @@ def _build_meta(
     # already says "no limit" and meta.json keeps the keys it had.
     if bw_mbps is not None:
         meta["bw_mbps"] = bw_mbps
+    # 2026-12-08: written only for "full", by the same reasoning: every run made
+    # before the key existed synchronized by diff, so an absent key already says so.
+    if sync_mode == "full":
+        meta["sync_mode"] = "full"
     return meta
 
 
@@ -728,6 +733,7 @@ def run_one(
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
     bw_mbps: float | None = None,
+    sync_mode: str | None = None,
 ) -> RunOutcome:
     """Generate, run, store and validate one (p, seed) run; or skip it if already DONE.
 
@@ -778,6 +784,7 @@ def run_one(
             workload=workload,
             disconnect_duration_s=disconnect_duration_s,
             bw_mbps=bw_mbps,
+            sync_mode=sync_mode,
         )
         yaml_path = next(path for path in generated_paths if path.endswith(".yaml"))
 
@@ -860,6 +867,7 @@ def run_one(
             workload=workload,
             disconnect_duration_s=disconnect_duration_s,
             bw_mbps=bw_mbps,
+            sync_mode=sync_mode,
             recefore=recefore,
             recefore_rc=recefore_rc,
             start_s=start_s,
@@ -947,6 +955,7 @@ def run_all(
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
     bw_mbps: float | None = None,
+    sync_mode: str | None = None,
 ) -> list[RunOutcome]:
     """Run every (p, seed) pair in `build_run_order`'s order, logging one line per run to `out`.
 
@@ -993,6 +1002,7 @@ def run_all(
         state_poll_decider=state_poll_decider,
         workload=workload,
         bw_mbps=bw_mbps,
+        sync_mode=sync_mode,
     )
     # 2026-11-11: same reasoning for the down-period range and the p < 1 rule
     # it brings, checked against every p of the grid before any run.
@@ -1054,6 +1064,7 @@ def run_all(
                 workload=workload,
                 disconnect_duration_s=disconnect_duration_s,
                 bw_mbps=bw_mbps,
+                sync_mode=sync_mode,
             )
         except Exception as exc:  # noqa: BLE001 -- see docstring: one run's crash must not stop the sweep
             print(f"p={p} seed={seed} status=error error={exc!r}", file=out)
@@ -1170,6 +1181,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         dest="bw_mbps",
         help="rate-limit every link to this many Mbps from the start of each run; omit for no limit",
     )
+    parser.add_argument(
+        "--sync-mode",
+        choices=("diff", "full"),
+        default=None,
+        dest="sync_mode",
+        help="full: page each neighbor's whole index every poll instead of fetching only what is missing; "
+        "omit for diff; not with --poll-policy/--poll-rule/--choice-redecide/--poll-decider",
+    )
     return parser.parse_args(argv)
 
 
@@ -1201,6 +1220,7 @@ def main(argv: list[str] | None = None) -> int:
             workload=args.workload,
             disconnect_duration_s=evalgen.parse_disconnect_duration_arg(args.disconnect_duration_s),
             bw_mbps=args.bw_mbps,
+            sync_mode=args.sync_mode,
         )
     except (DirtySemindexError, gen.ExperimentError) as exc:
         print(f"semindex.evalrun: {exc}", file=sys.stderr)

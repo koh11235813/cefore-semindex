@@ -1971,3 +1971,66 @@ def test_a_bw_mbps_recefore_config_passes_recefore_config_validator():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]"
+
+
+# -- sync mode (--sync-mode full, ADR 0006) --
+
+
+@pytest.mark.parametrize("p", sorted(_STAGE1_DIGESTS))
+@pytest.mark.parametrize("sync_mode", [None, "diff"])
+def test_no_full_sync_mode_still_reproduces_stage_1(p: float, sync_mode):
+    """None or "diff" writes nothing: stage 1's files, byte for byte (pinned by _STAGE1_DIGESTS)."""
+    raw = evalgen.build_experiment(p, 7, "s1", "/out", sync_mode=sync_mode)
+    assert _normalized_digest(raw) == _STAGE1_DIGESTS[p]
+
+
+def test_full_sync_mode_adds_only_its_key_to_the_experiment_and_every_agent_config():
+    """"full" adds the one top-level key, and each agent config gains exactly that key."""
+    plain = evalgen.build_experiment(0.2, 7, "s2", "/out", state_poll_interval_choices_s=[2.0, 5.0])
+    full = evalgen.build_experiment(
+        0.2, 7, "s2", "/out", state_poll_interval_choices_s=[2.0, 5.0], sync_mode="full"
+    )
+    assert full == {**plain, "sync_mode": "full"}
+    plain_configs = gen.generate(parse_experiment(plain), "/cfg").agent_configs
+    full_configs = gen.generate(parse_experiment(full), "/cfg").agent_configs
+    assert full_configs == {node: {**config, "sync_mode": "full"} for node, config in plain_configs.items()}
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"sync_mode": "all"}, 'sync_mode must be "diff" or "full"'),
+        (
+            {"sync_mode": "full", "state_poll_policy": {"intervals_s": [2.0], "jitter_frac": [0.1]}},
+            "sync_mode full cannot be combined with state_poll_policy",
+        ),
+        (
+            {"sync_mode": "full", "state_poll_interval_choices_s": [2.0], "state_poll_choice_redecide": True},
+            "sync_mode full cannot be combined with state_poll_choice_redecide",
+        ),
+    ],
+)
+def test_a_bad_sync_mode_is_rejected_by_validate_settings_and_build_experiment(kwargs: dict, message: str):
+    """Refused up front, with gen's (and the agent's) exact message."""
+    choices = kwargs.pop("state_poll_interval_choices_s", None)
+    with pytest.raises(ExperimentError) as excinfo:
+        evalgen.validate_settings(1, choices, **kwargs)
+    assert str(excinfo.value) == message
+    with pytest.raises(ExperimentError) as excinfo:
+        evalgen.build_experiment(0.2, 7, "s2", "/out", state_poll_interval_choices_s=choices, **kwargs)
+    assert str(excinfo.value) == message
+
+
+def test_cli_passes_sync_mode_through_to_generate_run(monkeypatch):
+    """--sync-mode full reaches generate_run; without it generate_run gets None."""
+    seen = []
+
+    def fake_generate_run(*args, **kwargs):
+        seen.append(kwargs["sync_mode"])
+        return []
+
+    monkeypatch.setattr(evalgen, "generate_run", fake_generate_run)
+    base = ["--p", "0.2", "--seed", "7", "--stage", "s2", "--out", "/unused"]
+    assert evalgen.main(base + ["--sync-mode", "full"]) == 0
+    assert evalgen.main(base) == 0
+    assert seen == ["full", None]

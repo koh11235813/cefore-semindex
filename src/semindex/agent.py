@@ -83,7 +83,7 @@ class AgentConfig:
     schedule: tuple[ScheduledRecord, ...]
     probes: tuple[ScheduledProbe, ...]
     fault_drop_rec: dict[tuple[str, int], int]
-    sync_overrides: dict[str, float | int | bool | tuple[float, ...] | StatePollPolicy | StatePollRule | dict]
+    sync_overrides: dict[str, float | int | bool | str | tuple[float, ...] | StatePollPolicy | StatePollRule | dict]
     receive_timeout_ms: int
     chunk_lifetime_ms: int
     # t0-relative seconds; None means never stop early (run until SIGTERM/SIGINT).
@@ -150,6 +150,7 @@ _ALLOWED_KEYS = (
         "state_poll_policy",
         "state_poll_rule",
         "state_poll_decider",
+        "sync_mode",
         # A Store setting, not a SyncConfig field, so it is not in
         # _SYNC_OVERRIDE_KEYS; nor is it numeric, so not in _AGENT_NUMERIC_KEYS.
         "store_synchronous",
@@ -586,6 +587,37 @@ def _validate_poll_rule(raw) -> StatePollRule | None:
     )
 
 
+def _validate_sync_mode(
+    raw, *, have_policy: bool, have_rule: bool, have_redecide: bool, have_decider: bool
+) -> str | None:
+    """Validate the optional `sync_mode` (2026-12-08, ADR 0006): "diff", the default,
+    or "full", which pages each neighbor's whole index once per poll instead of
+    polling its state.
+
+    Full mode keeps only the poll modes decided once, at send time -- stage 1's
+    interval and the choices. Every mode that re-decides on resolution reads a
+    state reply (its arrival, or under a rule and a decider what it held), and full
+    mode never receives one, so such a config would silently run a different
+    schedule from the one it names. Checked last, so no earlier key's diagnostic
+    changes for a config that also sets this one.
+    """
+    if "sync_mode" not in raw:
+        return None
+    value = raw["sync_mode"]
+    if not isinstance(value, str) or value not in ("diff", "full"):
+        raise ConfigError('sync_mode must be "diff" or "full"')
+    if value == "full":
+        for key, present in (
+            ("state_poll_policy", have_policy),
+            ("state_poll_rule", have_rule),
+            ("state_poll_decider", have_decider),
+            ("state_poll_choice_redecide", have_redecide),
+        ):
+            if present:
+                raise ConfigError(f"sync_mode full cannot be combined with {key}")
+    return value
+
+
 def _validate_seed(raw, *, required_by: str | None) -> int | None:
     """Validate the optional run `seed`; `required_by` names the policy key that
     actually draws from it, when one is set."""
@@ -683,7 +715,7 @@ def validate_config(raw) -> AgentConfig:
 
     counters_snapshot_at_s = _validate_counters_snapshot_at_s(raw)
 
-    sync_overrides: dict[str, float | int | bool | tuple[float, ...] | StatePollPolicy | StatePollRule | dict] = {}
+    sync_overrides: dict[str, float | int | bool | str | tuple[float, ...] | StatePollPolicy | StatePollRule | dict] = {}
     for key, kind in _SYNC_OVERRIDE_KEYS.items():
         if key in raw:
             _check_numeric(key, raw[key], kind, positive=key in _POSITIVE_NUMERIC_KEYS)
@@ -743,6 +775,15 @@ def validate_config(raw) -> AgentConfig:
         seed_required_by = None
     seed = _validate_seed(raw, required_by=seed_required_by)
     store_synchronous = _validate_store_synchronous(raw)
+    sync_mode = _validate_sync_mode(
+        raw,
+        have_policy=poll_policy is not None,
+        have_rule=poll_rule is not None,
+        have_redecide=choice_redecide is True,
+        have_decider=poll_decider is not None,
+    )
+    if sync_mode is not None:
+        sync_overrides["sync_mode"] = sync_mode
 
     return AgentConfig(
         node=node,
