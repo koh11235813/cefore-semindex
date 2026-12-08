@@ -2,21 +2,21 @@
 # The runs of evidence/29: full replication against diff sync, with and without a link rate
 # limit, on seeds 161 to 180 of the main cell (p 0.2, k 4, the wv workload, the 8-12 s outage
 # shape), every run putting a per-record body on h0 and running the body-fetching query.
-# Eight arms, each run twice (no limit, and every link at BW_MBPS from the start):
+# Eight arms, each run four times (no limit, and every link at each rate of BW_LIST from the start):
 #   full<i> : --sync-mode full with the fixed interval i (3.695, 6.0, 10.043), jitter 0.1
 #   b<i>    : diff sync with the same fixed interval i, jitter 0.1
 #   t37r    : diff sync with the rule T37r
 #   f       : diff sync with the pinned formula F
-# 16 stages, 20 seeds each, 320 runs. Stage names are s29<arm>_<nobw|bw0p1>: evalrun does not
+# 32 stages, 20 seeds each, 640 runs. Stage names are s29<arm>_<nobw|bw0p01|bw0p1|bw1p0>: evalrun does not
 # compare settings across stages, so every distinct setting needs its own stage name, and the
 # s29 prefix belongs to this evidence alone.
-#   sweep   : the 320 runs, seed outer (for each seed, the 16 stages in the order below).
+#   sweep   : the 640 runs, seed outer (for each seed, the 32 stages in the order below).
 #             evalrun itself skips a (stage, seed) whose store directory already has DONE and
 #             clears a store directory left without it, so a re-run resumes where a stopped
 #             one left off.
 #   --print : echo every evalrun command line this sweep would run, with no evalrun, sudo,
 #             mininet or Cefore daemon touched, for review before `sweep`. An optional seed
-#             argument (e.g. `--print 161`) narrows this to one seed's 16 lines.
+#             argument (e.g. `--print 161`) narrows this to one seed's 32 lines.
 #
 # T37r and F are copied unchanged from evidence/25/main12.sh (which copied them unchanged from
 # evidence/20/main10.sh), so s29t37r_* and s29f_* run the same two baselines those sweeps
@@ -44,17 +44,17 @@ PY="${PY:-/home/lab_shared/cefore-semindex/.venv/bin/python3}"
 # checked against, not a setting of this script. `sweep` refuses to start while it still
 # holds the placeholder; `--print` only warns.
 SRC_COMMIT_PLACEHOLDER=FILL_IN_THE_REVIEWED_SRC_COMMIT
-SRC_COMMIT=FILL_IN_THE_REVIEWED_SRC_COMMIT
+SRC_COMMIT=5f2f558637f304b5a588de58a2427a18779971ba
 
 SEEDS_ALL="$(seq 161 180)"
 
-# BODY_BYTES and QUERY_FILTER await the user's confirmation before the sweep is run.
+# BODY_BYTES and QUERY_FILTER as the user confirmed on 2026-12-08.
 BODY_BYTES=512
 QUERY_FILTER='{"zone":"zone1"}'
-# The rate limit of the *_bw stages. The stage suffix is derived from it (0.1 -> bw0p1), so
-# changing the rate also changes the stage names instead of resuming another rate's runs.
-BW_MBPS=0.1
-BW_TAG="bw${BW_MBPS//./p}"
+# The rate limits (Mbps) of the *_bw stages, 10 kbps, 100 kbps and 1 Mbps as the user chose on
+# 2026-12-08. Each stage suffix is derived from its rate (0.1 -> bw0p1), so changing a rate also
+# changes the stage names instead of resuming another rate's runs.
+BW_LIST="0.01 0.1 1.0"
 
 C="--p 0.2 --k 4 --store-synchronous NORMAL --workload wv --disconnect-duration-s 8 12 --body-bytes $BODY_BYTES"
 # T37r, copied unchanged from evidence/25/main12.sh.
@@ -147,21 +147,24 @@ run() {
   fi
 }
 
-# One arm on one seed, first without a rate limit and then with BW_MBPS.
+# One arm on one seed, first without a rate limit and then at each rate of BW_LIST.
 # $1: the arm's name inside the stage name; $2: the seed; the rest: the arm's own evalrun flags.
 run_arm() {
   local arm="$1" seed="$2"
   shift 2
   run --stage "s29${arm}_nobw" $C --query-filter "$QUERY_FILTER" --seeds "$seed" "$@"
-  run --stage "s29${arm}_${BW_TAG}" $C --query-filter "$QUERY_FILTER" --seeds "$seed" "$@" --bw-mbps "$BW_MBPS"
+  local bw
+  for bw in $BW_LIST; do
+    run --stage "s29${arm}_bw${bw//./p}" $C --query-filter "$QUERY_FILTER" --seeds "$seed" "$@" --bw-mbps "$bw"
+  done
 }
 
 # Seeds are the OUTER loop, and each evalrun call covers one (stage, seed), not one stage with
 # --seeds 161-180: a sweep stopped part way then leaves complete seed groups (every seed has
-# either all 16 stages done or is the one seed in progress), so the finished seeds already
-# compare all 16 stages on the same disconnect schedules. A stage-outer sweep stopped part way
+# either all 32 stages done or is the one seed in progress), so the finished seeds already
+# compare all 32 stages on the same disconnect schedules. A stage-outer sweep stopped part way
 # would leave the last stages with no seeds at all. Within a seed the order is fixed: the
-# full arms, the diff fixed arms, T37r, F; each arm without the limit, then with it.
+# full arms, the diff fixed arms, T37r, F; each arm without the limit, then at each rate.
 sweep() {
   local seed
   for seed in $SEEDS_LIST; do
@@ -195,10 +198,10 @@ case "${1:-}" in
     fi
     if [ -n "${2:-}" ]; then
       SEEDS_LIST="$2"
-      echo "== sweep, seed $2 only (16 commands)"
+      echo "== sweep, seed $2 only (32 commands)"
     else
       SEEDS_LIST="$SEEDS_ALL"
-      echo "== sweep (320 commands)"
+      echo "== sweep (640 commands)"
     fi
     sweep
     ;;
