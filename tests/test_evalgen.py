@@ -1868,3 +1868,106 @@ def test_cli_rejects_a_poll_decider_that_is_not_json(tmp_path: Path, capsys):
     assert rc == 1
     assert capsys.readouterr().err == "semindex.evalgen: --poll-decider must be valid JSON\n"
     assert not outdir.exists()
+
+
+# -- link rate (--bw-mbps): one bw_set per link at at = 0 --
+
+
+@pytest.mark.parametrize("p", sorted(_STAGE1_DIGESTS))
+def test_an_explicit_none_bw_mbps_still_reproduces_stage_1(p: float):
+    """Passing None schedules no bw_set: stage 1's files, byte for byte (main's output for
+    these (p, seed) pairs, pinned by _STAGE1_DIGESTS)."""
+    raw = evalgen.build_experiment(p, 7, "s1", "/out", bw_mbps=None)
+    assert _normalized_digest(raw) == _STAGE1_DIGESTS[p]
+
+
+def test_no_bw_mbps_schedules_no_bw_set_and_writes_no_key():
+    """Not given: no bw key anywhere and no bw_set among the events."""
+    raw = evalgen.build_experiment(0.2, 7, "s2", "/out")
+    assert not [key for key in raw if "bw" in key]
+    assert [e for e in raw["events"] if e["type"] == "bw_set"] == []
+
+
+def test_a_bw_mbps_prepends_one_bw_set_per_link_and_changes_nothing_else():
+    """The rate adds one bw_set per link at at = 0 ahead of the link events, and leaves
+    every other key of the experiment and every agent config as they are without it."""
+    plain = evalgen.build_experiment(0.2, 7, "s2", "/out")
+    limited = evalgen.build_experiment(0.2, 7, "s2", "/out", bw_mbps=2.5)
+    assert limited["events"] == [
+        {"at": 0, "type": "bw_set", "nodes": [0, 1], "bandwidth": 2.5},
+        {"at": 0, "type": "bw_set", "nodes": [1, 2], "bandwidth": 2.5},
+        {"at": 0, "type": "bw_set", "nodes": [2, 3], "bandwidth": 2.5},
+        {"at": 0, "type": "bw_set", "nodes": [3, 4], "bandwidth": 2.5},
+    ] + plain["events"]
+    assert {key: v for key, v in limited.items() if key != "events"} == {
+        key: v for key, v in plain.items() if key != "events"
+    }
+    plain_files = gen.generate(parse_experiment(plain), "/cfg")
+    limited_files = gen.generate(parse_experiment(limited), "/cfg")
+    assert limited_files.agent_configs == plain_files.agent_configs
+    assert limited_files.recefore_config["events"][1:5] == limited["events"][:4]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [0.0, -1.0, float("nan"), float("inf"), 1000.5],
+)
+def test_a_bad_bw_mbps_is_rejected_by_validate_settings_and_build_experiment(bad: float):
+    """A rate that is not finite, not positive or above Mininet's 1000 Mbps range is refused
+    up front, with the same rule the bw_set events are checked against."""
+    message = "bw_mbps must be a finite number > 0 and <= 1000"
+    with pytest.raises(ExperimentError) as excinfo:
+        evalgen.validate_settings(1, None, bw_mbps=bad)
+    assert str(excinfo.value) == message
+    with pytest.raises(ExperimentError) as excinfo:
+        evalgen.build_experiment(0.2, 7, "s2", "/out", bw_mbps=bad)
+    assert str(excinfo.value) == message
+
+
+def test_cli_passes_bw_mbps_through_to_generate_run(monkeypatch, capsys):
+    """--bw-mbps reaches generate_run as a float; without it generate_run gets None."""
+    seen = []
+
+    def fake_generate_run(*args, **kwargs):
+        seen.append(kwargs["bw_mbps"])
+        return []
+
+    monkeypatch.setattr(evalgen, "generate_run", fake_generate_run)
+    base = ["--p", "0.2", "--seed", "7", "--stage", "s2", "--out", "/unused"]
+    assert evalgen.main(base + ["--bw-mbps", "10"]) == 0
+    assert evalgen.main(base) == 0
+    assert seen == [10.0, None]
+
+
+def test_cli_rejects_a_nan_bw_mbps(capsys):
+    """--bw-mbps nan exits 1 with the exact diagnostic, before anything is written."""
+    rc = evalgen.main(["--p", "0.2", "--seed", "7", "--stage", "s2", "--out", "/nonexistent/run", "--bw-mbps", "nan"])
+    assert rc == 1
+    assert capsys.readouterr().err == "semindex.evalgen: bw_mbps must be a finite number > 0 and <= 1000\n"
+
+
+def test_a_bw_mbps_recefore_config_passes_recefore_config_validator():
+    """The generated ReCefore config with bw_set events passes ReCefore's own validator.
+
+    Built in memory and handed over as JSON on stdin (no files written), checked
+    in ReCefore's own venv -- read-only, no sudo, no Mininet.
+    """
+    if not os.path.exists(_RECEFORE_VENV_PYTHON):
+        pytest.skip(f"ReCefore venv not found at {_RECEFORE_VENV_PYTHON}")
+    raw = evalgen.build_experiment(0.2, 7, "s2", "/out", bw_mbps=10.0)
+    config = gen.generate(parse_experiment(raw), "/cfg").recefore_config
+    assert sum(1 for e in config["events"] if e["type"] == "bw_set") == len(evalgen.LINKS)
+    script = (
+        "import json, sys; sys.path.insert(0, %r)\n"
+        "from core.config.validator import validate_config\n"
+        "print(validate_config(json.load(sys.stdin)))\n"
+    ) % (_RECEFORE_SRC,)
+    result = subprocess.run(
+        [_RECEFORE_VENV_PYTHON, "-c", script],
+        input=json.dumps(config),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]"

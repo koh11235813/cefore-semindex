@@ -459,7 +459,9 @@ def _check_link_events(experiment: dict, results: list[dict]) -> list[str]:
     the same `at`.
     """
     flags: list[str] = []
-    expected = list(experiment.get("events") or [])
+    # 2026-12-08: only the link events; a run with a link rate also schedules
+    # bw_set events, which `_check_bw_set_events` checks on their own terms.
+    expected = [e for e in experiment.get("events") or [] if e.get("type") in ("link_down", "link_up")]
     rows = [r for r in results if r.get("op_type") == "event" and r.get("event_type") in ("link_down", "link_up")]
     used = [False] * len(rows)
 
@@ -496,6 +498,32 @@ def _check_link_events(experiment: dict, results: list[dict]) -> list[str]:
             flags.append(f"unexpected_link_event:{row.get('event_type')}:{nodes[0]}-{nodes[1]}:at{at:g}")
         else:
             flags.append(f"unexpected_link_event:{row.get('event_type')}")
+    return flags
+
+
+def _check_bw_set_events(experiment: dict, results: list[dict]) -> list[str]:
+    """Every scheduled bw_set has a successful results.json row, matched by (nodes, scheduled_at).
+
+    No lateness check, unlike the link events: a rate set at at = 0 runs one
+    tc reconfiguration after another on the scheduler's single thread, so the
+    last of them legitimately fires later than the first, and a rate that
+    lands a moment late changes nothing the window measures. A run without
+    bw_set events gets no flag from here at all.
+    """
+    flags: list[str] = []
+    rows = [r for r in results if r.get("op_type") == "event" and r.get("event_type") == "bw_set"]
+    for expected_event in experiment.get("events") or []:
+        if expected_event.get("type") != "bw_set":
+            continue
+        nodes = list(expected_event["nodes"])
+        at = expected_event["at"]
+        matched = [
+            row
+            for row in rows
+            if row.get("scheduled_at") == at and list((row.get("event") or {}).get("nodes") or []) == nodes
+        ]
+        if not any(row.get("success") is True for row in matched):
+            flags.append(f"bw_set_failed:{nodes[0]}-{nodes[1]}:at{at:g}")
     return flags
 
 
@@ -556,6 +584,7 @@ def validate(run_dir: str) -> dict:
     else:
         flags += _check_put(results, experiment)
         flags += _check_link_events(experiment, results)
+        flags += _check_bw_set_events(experiment, results)
 
     flags.sort()
     late = [d for d in record_deviations if d > 0]

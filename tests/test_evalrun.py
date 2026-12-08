@@ -11,6 +11,7 @@ them out.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import random
@@ -1404,6 +1405,91 @@ def test_main_passes_a_disconnect_duration_to_run_all_and_none_when_not_given(tm
     seen.clear()
     assert evalrun.main(base) == 0
     assert seen["disconnect_duration_s"] is None
+
+
+def test_build_meta_records_bw_mbps_only_when_given():
+    """The rate is in meta.json when given and absent otherwise, so a run without it keeps
+    the keys every earlier run's meta.json has."""
+
+    def meta(**kwargs):
+        return evalrun._build_meta(
+            p=0.2,
+            seed=1,
+            stage="s7",
+            k=1,
+            state_poll_interval_choices_s=None,
+            state_poll_choice_jitter_frac=None,
+            max_in_flight_per_neighbor=None,
+            store_synchronous=None,
+            state_poll_policy=None,
+            disconnect_duration_s=None,
+            recefore="/nonexistent/recefore",
+            recefore_rc=0,
+            start_s=0.0,
+            end_s=1.0,
+            verdict={"valid": True, "flags": [], "metrics": {}},
+            capture_subprocess=_fake_capture_subprocess,
+            **kwargs,
+        )
+
+    assert meta(bw_mbps=2.5)["bw_mbps"] == 2.5
+    assert "bw_mbps" not in meta()
+    assert "bw_mbps" not in meta(bw_mbps=None)
+
+
+def test_main_passes_bw_mbps_to_run_all_and_none_when_not_given(tmp_path: Path, monkeypatch):
+    """--bw-mbps X reaches run_all as a float; without it, None."""
+    seen: dict = {}
+    monkeypatch.setattr(evalrun, "run_all", lambda *a, **kw: seen.update(kw) or [])
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    base = ["--stage", "s7", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+            str(tmp_path / "recefore"), "--staging", str(staging_parent)]
+    assert evalrun.main(base + ["--bw-mbps", "10"]) == 0
+    assert seen["bw_mbps"] == 10.0
+    seen.clear()
+    assert evalrun.main(base) == 0
+    assert seen["bw_mbps"] is None
+
+
+def test_run_all_passes_bw_mbps_to_every_run_one(tmp_path: Path, monkeypatch):
+    """run_all hands the rate to each (p, seed) run unchanged."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    seen: list = []
+
+    def fake_run_one(p, seed, *args, **kwargs):
+        seen.append(kwargs["bw_mbps"])
+        return evalrun.RunOutcome(p=p, seed=seed, status="skipped")
+
+    monkeypatch.setattr(evalrun, "run_one", fake_run_one)
+    evalrun.run_all(
+        [0.0, 0.2],
+        [1],
+        "s7",
+        str(tmp_path / "store"),
+        str(tmp_path / "recefore"),
+        str(tmp_path / "staging"),
+        capture_subprocess=_fake_capture_subprocess,
+        out=io.StringIO(),
+        bw_mbps=2.5,
+    )
+    assert seen == [2.5, 2.5]
+
+
+def test_main_refuses_a_zero_bw_mbps_before_any_run(tmp_path: Path, monkeypatch, capsys):
+    """--bw-mbps 0 is refused once, up front (exit 2), and no run is attempted."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    calls: list = []
+    monkeypatch.setattr(evalrun, "run_one", lambda *a, **kw: calls.append(a))
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    rc = evalrun.main(
+        ["--stage", "s7", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+         str(tmp_path / "recefore"), "--staging", str(staging_parent), "--bw-mbps", "0"]
+    )
+    assert rc == 2
+    assert calls == []
+    assert capsys.readouterr().err == "semindex.evalrun: bw_mbps must be a finite number > 0 and <= 1000\n"
 
 
 @pytest.mark.parametrize(

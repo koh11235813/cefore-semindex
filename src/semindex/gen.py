@@ -105,7 +105,8 @@ class EventSpec:
     """One ReCefore scheduler event passed through into the generated YAML's `events` list.
 
     `fields` holds every key besides `at`/`type` (e.g. `nodes` for
-    link_down/link_up, `host`/`downtime_s` for host_app_restart), kept as
+    link_down/link_up, `nodes`/`bandwidth` for bw_set, `host`/`downtime_s`
+    for host_app_restart), kept as
     a plain dict since this module does not need to interpret them --
     only pass them through unchanged to the one place that does
     (ReCefore's own scheduler/validator).
@@ -196,8 +197,13 @@ _PUBLISHER_REQUIRED = ("host", "uri", "file", "expiry", "cache_time")
 _SCHEDULE_ENTRY_ALLOWED = frozenset({"at_s", "zone", "disaster", "media"})
 _PROBE_ENTRY_ALLOWED = frozenset({"at_s", "zone", "disaster", "media"})
 _FAULT_DROP_REC_ALLOWED = frozenset({"origin", "seq", "times"})
-_EVENT_ALLOWED_TYPES = frozenset({"link_down", "link_up", "host_app_restart"})
+_EVENT_ALLOWED_TYPES = frozenset({"link_down", "link_up", "bw_set", "host_app_restart"})
 _LINK_EVENT_REQUIRED = frozenset({"nodes"})
+_BW_SET_EVENT_REQUIRED = frozenset({"nodes", "bandwidth"})
+# Mininet's TCIntf ignores a rate above this with only a log line, and ReCefore
+# still records the bw_set as successful, so a larger value would run unlimited
+# while every stored artifact says it was limited.
+BW_MBPS_MAX = 1000.0
 _RESTART_EVENT_REQUIRED = frozenset({"host", "downtime_s"})
 
 
@@ -441,8 +447,20 @@ def _parse_fault(raw, hosts: int, agents: tuple[int, ...]) -> dict[int, tuple[Fa
     return result
 
 
-def _parse_events(raw, hosts: int) -> tuple[EventSpec, ...]:
-    """Validate the optional `events` list (link_down/link_up/host_app_restart) and build it."""
+def parse_bw_mbps(raw, label: str) -> float:
+    """Validate one link rate in Mbps (a finite number, 0 < raw <= BW_MBPS_MAX) and return it as a float.
+
+    Public so a sweep can refuse a bad rate once, up front, with the same rule
+    the generated bw_set events are checked against here.
+    """
+    value = _require_number(raw, label)
+    if not math.isfinite(value) or value <= 0 or value > BW_MBPS_MAX:
+        raise ExperimentError(f"{label} must be a finite number > 0 and <= {BW_MBPS_MAX:g}")
+    return value
+
+
+def _parse_events(raw, hosts: int, links: tuple[tuple[int, int], ...]) -> tuple[EventSpec, ...]:
+    """Validate the optional `events` list (link_down/link_up/bw_set/host_app_restart) and build it."""
     if raw is None:
         return ()
     if not isinstance(raw, list):
@@ -472,6 +490,21 @@ def _parse_events(raw, hosts: int) -> tuple[EventSpec, ...]:
                 raise ExperimentError(f"{prefix}.nodes must be a 2-element list")
             for pos, h in enumerate(nodes):
                 _require_host_index(h, f"{prefix}.nodes[{pos}]", hosts)
+        elif event_type == "bw_set":
+            missing = sorted(_BW_SET_EVENT_REQUIRED - set(fields))
+            if missing:
+                raise ExperimentError(f"{prefix} missing required key: {missing[0]!r}")
+            nodes = fields["nodes"]
+            if not isinstance(nodes, list) or len(nodes) != 2:
+                raise ExperimentError(f"{prefix}.nodes must be a 2-element list")
+            for pos, h in enumerate(nodes):
+                _require_host_index(h, f"{prefix}.nodes[{pos}]", hosts)
+            # ReCefore reports a bw_set on a pair with no shared switch as a
+            # failed event, not a config error, so the run would start and
+            # carry on at full rate on every link.
+            if frozenset(nodes) not in {frozenset(link) for link in links}:
+                raise ExperimentError(f"{prefix}.nodes must be the two ends of one of links")
+            parse_bw_mbps(fields["bandwidth"], f"{prefix}.bandwidth")
         elif event_type == "host_app_restart":
             missing = sorted(_RESTART_EVENT_REQUIRED - set(fields))
             if missing:
@@ -824,7 +857,7 @@ def parse_experiment(raw: dict) -> ExperimentSpec:
     schedule = _parse_schedule(raw.get("schedule"), hosts, agents)
     probes = _parse_probes(raw.get("probes"), hosts, agents)
     fault = _parse_fault(raw.get("fault"), hosts, agents)
-    events = _parse_events(raw.get("events"), hosts)
+    events = _parse_events(raw.get("events"), hosts, links)
     stop_at_s = _parse_stop_at_s(raw.get("stop_at_s"))
     counters_snapshot_at_s = _parse_counters_snapshot_at_s(raw.get("counters_snapshot_at_s"))
     # 2026-11-03: the policy is validated before the choices keys, as in the

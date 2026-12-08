@@ -577,6 +577,48 @@ def test_validate_flags_an_unexpected_link_event_row(tmp_path: Path):
     assert validate(str(run_dir))["flags"] == ["unexpected_link_event:link_down:0-1:at999"]
 
 
+# -- bw_set events ---------------------------------------------------------------
+
+
+def _bw_row(event: dict, *, success: bool = True, actual_at: float | None = None) -> dict:
+    """One results.json row for a bw_set, shaped like ReCefore's scheduler records it."""
+    row = _link_row(event, success=success, actual_at=actual_at)
+    row["event"]["bandwidth"] = event["bandwidth"]
+    return row
+
+
+def _build_bw_run(tmp_path: Path, *, bw_rows) -> tuple[Path, dict]:
+    """A happy run regenerated with --bw-mbps, whose results.json carries `bw_rows(bw_events)` for the bw_set events."""
+    run_dir, _raw = _build_happy_run(tmp_path)
+    raw = evalgen.build_experiment(0.2, 7, "s1", str(run_dir), bw_mbps=10.0)
+    (run_dir / f"{raw['name']}.experiment.json").write_text(json.dumps(raw), encoding="utf-8")
+    bw_events = [e for e in raw["events"] if e["type"] == "bw_set"]
+    link_events = [e for e in raw["events"] if e["type"] != "bw_set"]
+    rows = [_put_row(raw["publisher"]["uri"])] + bw_rows(bw_events) + [_link_row(e) for e in link_events]
+    _write_results(run_dir, rows)
+    return run_dir, raw
+
+
+def test_validate_accepts_a_run_whose_bw_set_rows_all_succeeded(tmp_path: Path):
+    """bw_set events are not link events: successful rows give no flag, even when they fired late."""
+    run_dir, _raw = _build_bw_run(tmp_path, bw_rows=lambda evs: [_bw_row(e, actual_at=1.5) for e in evs])
+    assert validate(str(run_dir))["flags"] == []
+
+
+def test_validate_flags_a_failed_bw_set_row(tmp_path: Path):
+    """A bw_set whose row reports success=False is flagged by its link and time."""
+    run_dir, _raw = _build_bw_run(
+        tmp_path, bw_rows=lambda evs: [_bw_row(e, success=(e["nodes"] != [2, 3])) for e in evs]
+    )
+    assert validate(str(run_dir))["flags"] == ["bw_set_failed:2-3:at0"]
+
+
+def test_validate_flags_a_bw_set_with_no_row(tmp_path: Path):
+    """A scheduled bw_set with no results.json row at all is flagged the same way."""
+    run_dir, _raw = _build_bw_run(tmp_path, bw_rows=lambda evs: [_bw_row(e) for e in evs[1:]])
+    assert validate(str(run_dir))["flags"] == ["bw_set_failed:0-1:at0"]
+
+
 # -- tracebacks -----------------------------------------------------------------
 
 

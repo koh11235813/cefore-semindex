@@ -362,17 +362,18 @@ def validate_settings(
     state_poll_choice_redecide: bool | None = None,
     state_poll_decider: dict | None = None,
     workload: str = DEFAULT_WORKLOAD,
+    bw_mbps: float | None = None,
 ) -> None:
     """Reject a records-per-generation count that is not an integer >= 1, a workload
     name that is not one of WORKLOADS, or interval
     choices / a choice jitter / a poll policy table / a per-neighbor poll rule /
     a poll decider spec / a per-neighbor in-flight cap /
-    a store synchronous mode semindex.gen would refuse (see
+    a store synchronous mode / a link rate semindex.gen would refuse (see
     gen.parse_state_poll_interval_choices_s, gen.parse_state_poll_choice_jitter_frac,
     gen.parse_state_poll_policy, gen.parse_state_poll_rule,
     gen.parse_state_poll_choice_redecide, gen.parse_state_poll_decider,
-    gen.parse_max_in_flight_per_neighbor and
-    gen.parse_store_synchronous), a poll policy or rule given together with choices or j
+    gen.parse_max_in_flight_per_neighbor,
+    gen.parse_store_synchronous and gen.parse_bw_mbps), a poll policy or rule given together with choices or j
     included.
 
     Public so a sweep can refuse bad settings once, up front, instead of failing
@@ -422,6 +423,8 @@ def validate_settings(
     )
     gen.parse_max_in_flight_per_neighbor(max_in_flight_per_neighbor)
     gen.parse_store_synchronous(store_synchronous)
+    if bw_mbps is not None:
+        gen.parse_bw_mbps(bw_mbps, "bw_mbps")
 
 
 def validate_disconnect_duration(p: float, disconnect_duration_s: tuple[float, float] | None) -> None:
@@ -650,6 +653,11 @@ def _link_events(seed: int, p: float, disconnect_duration_s: tuple[float, float]
     return events
 
 
+def _bw_events(bw_mbps: float) -> list[dict]:
+    """One bw_set per link at at = 0, so every link runs at `bw_mbps` from the start of the run."""
+    return [{"at": 0, "type": "bw_set", "nodes": [a, b], "bandwidth": bw_mbps} for a, b in LINKS]
+
+
 def _outage_link_events(rng, p: float, lo: float, hi: float, nodes: list[int]) -> list[dict]:
     """One link's link_down/link_up events under the outage shape, 0 < p < 1.
 
@@ -756,6 +764,7 @@ def build_experiment(
     state_poll_decider: dict | None = None,
     workload: str = DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
+    bw_mbps: float | None = None,
 ) -> dict:
     """Build the one `semindex.gen` experiment description this (p, seed, stage) run needs.
 
@@ -805,7 +814,11 @@ def build_experiment(
     outage shape (see `_outage_link_events`), where p is the down-time
     fraction and must be < 1; it changes only `events` and writes no key of
     its own (the events are explicit, and evalrun's meta.json records the
-    range). The defaults give stage 1's schedule and agent configs, byte for byte.
+    range). `bw_mbps` (2026-12-08), a link rate in Mbps, prepends one bw_set
+    per link at at = 0 so every link is rate-limited for the whole run; like
+    the range it changes only `events` and writes no key of its own, and None
+    schedules no bw_set at all. The defaults give stage 1's schedule and agent
+    configs, byte for byte.
 
     2026-10-29: the agents' own synchronous default changed from SQLite's FULL
     (no PRAGMA issued) to NORMAL. Files generated without `store_synchronous`
@@ -826,6 +839,7 @@ def build_experiment(
         state_poll_choice_redecide=state_poll_choice_redecide,
         state_poll_decider=state_poll_decider,
         workload=workload,
+        bw_mbps=bw_mbps,
     )
     name = f"{stage}_p{_format_p_fixed(p)}_seed{seed}"
     schedule = {str(host): _record_schedule(host, seed, k, workload) for host in RECORD_ORIGIN_HOSTS}
@@ -852,7 +866,10 @@ def build_experiment(
         },
         "schedule": schedule,
         "probes": {str(PROBE_HOST): _probe_schedule(seed)},
-        "events": _link_events(seed, p, disconnect_duration_s),
+        # 2026-12-08: the bw_set events lead, at at = 0, and are left out
+        # entirely without a rate, so a run made without one keeps the events
+        # (and so the bytes) it had before the rate could be set.
+        "events": ([] if bw_mbps is None else _bw_events(bw_mbps)) + _link_events(seed, p, disconnect_duration_s),
         "stop_at_s": AGENT_STOP_AT_S,
         "counters_snapshot_at_s": list(AGENT_COUNTERS_SNAPSHOT_AT_S),
     }
@@ -908,6 +925,7 @@ def generate_run(
     state_poll_decider: dict | None = None,
     workload: str = DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
+    bw_mbps: float | None = None,
 ) -> list[str]:
     """Build and write one run's experiment description, ReCefore YAML and agent configs.
 
@@ -932,7 +950,7 @@ def generate_run(
     `k`, `state_poll_interval_choices_s`, `state_poll_choice_jitter_frac`,
     `max_in_flight_per_neighbor`, `store_synchronous`, `state_poll_policy`,
     `state_poll_rule`, `state_poll_choice_redecide`, `state_poll_decider`,
-    `workload` and `disconnect_duration_s` are passed straight to `build_experiment`.
+    `workload`, `disconnect_duration_s` and `bw_mbps` are passed straight to `build_experiment`.
 
     Returns every path written, experiment description first.
     """
@@ -952,6 +970,7 @@ def generate_run(
         state_poll_decider=state_poll_decider,
         workload=workload,
         disconnect_duration_s=disconnect_duration_s,
+        bw_mbps=bw_mbps,
     )
     gen.parse_experiment(raw)  # raises gen.ExperimentError before any filesystem write
 
@@ -1060,6 +1079,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="down periods uniform on [LO, HI] s with exponential up periods (p = down-time fraction); "
         "omit for the 5 s slot model",
     )
+    parser.add_argument(
+        "--bw-mbps",
+        type=float,
+        default=None,
+        dest="bw_mbps",
+        help="rate-limit every link to this many Mbps from the start of the run; omit for no limit",
+    )
     return parser.parse_args(argv)
 
 
@@ -1083,6 +1109,7 @@ def main(argv: list[str] | None = None) -> int:
             state_poll_decider=parse_poll_decider_arg(args.poll_decider),
             workload=args.workload,
             disconnect_duration_s=parse_disconnect_duration_arg(args.disconnect_duration_s),
+            bw_mbps=args.bw_mbps,
         )
     except gen.ExperimentError as exc:
         print(f"semindex.evalgen: {exc}", file=sys.stderr)

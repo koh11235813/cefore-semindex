@@ -597,6 +597,7 @@ def _build_meta(
     state_poll_decider: dict | None = None,
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None,
+    bw_mbps: float | None = None,
     recefore: str,
     recefore_rc: int,
     start_s: float,
@@ -618,7 +619,8 @@ def _build_meta(
     rule, not write-only-when-on like the redecide knob) and
     `workload` (the
     record-creation shape, "w0" when the sweep did not ask for another) and
-    `disconnect_duration_s` (None = the 5 s slot model) are the
+    `disconnect_duration_s` (None = the 5 s slot model) and `bw_mbps` (written only
+    when given, see below) are the
     generator settings this run was made with, so the aggregate can tell runs apart by them (runs.csv)
     without re-reading the generated schedule.
 
@@ -680,6 +682,11 @@ def _build_meta(
     # aggregate table reads the key: the stage label is what tells such a sweep apart.
     if state_poll_choice_redecide:
         meta["state_poll_choice_redecide"] = True
+    # 2026-12-08: written only when given, by the redecide knob's reasoning: every
+    # run made before the key existed ran its links unlimited, so an absent key
+    # already says "no limit" and meta.json keeps the keys it had.
+    if bw_mbps is not None:
+        meta["bw_mbps"] = bw_mbps
     return meta
 
 
@@ -720,6 +727,7 @@ def run_one(
     state_poll_decider: dict | None = None,
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
+    bw_mbps: float | None = None,
 ) -> RunOutcome:
     """Generate, run, store and validate one (p, seed) run; or skip it if already DONE.
 
@@ -769,6 +777,7 @@ def run_one(
             state_poll_decider=state_poll_decider,
             workload=workload,
             disconnect_duration_s=disconnect_duration_s,
+            bw_mbps=bw_mbps,
         )
         yaml_path = next(path for path in generated_paths if path.endswith(".yaml"))
 
@@ -850,6 +859,7 @@ def run_one(
             state_poll_decider=state_poll_decider,
             workload=workload,
             disconnect_duration_s=disconnect_duration_s,
+            bw_mbps=bw_mbps,
             recefore=recefore,
             recefore_rc=recefore_rc,
             start_s=start_s,
@@ -936,6 +946,7 @@ def run_all(
     state_poll_decider: dict | None = None,
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
+    bw_mbps: float | None = None,
 ) -> list[RunOutcome]:
     """Run every (p, seed) pair in `build_run_order`'s order, logging one line per run to `out`.
 
@@ -981,6 +992,7 @@ def run_all(
         state_poll_choice_redecide=state_poll_choice_redecide,
         state_poll_decider=state_poll_decider,
         workload=workload,
+        bw_mbps=bw_mbps,
     )
     # 2026-11-11: same reasoning for the down-period range and the p < 1 rule
     # it brings, checked against every p of the grid before any run.
@@ -1041,6 +1053,7 @@ def run_all(
                 state_poll_decider=state_poll_decider,
                 workload=workload,
                 disconnect_duration_s=disconnect_duration_s,
+                bw_mbps=bw_mbps,
             )
         except Exception as exc:  # noqa: BLE001 -- see docstring: one run's crash must not stop the sweep
             print(f"p={p} seed={seed} status=error error={exc!r}", file=out)
@@ -1150,6 +1163,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="down periods uniform on [LO, HI] s with exponential up periods (p = down-time fraction); "
         "omit for the 5 s slot model",
     )
+    parser.add_argument(
+        "--bw-mbps",
+        type=float,
+        default=None,
+        dest="bw_mbps",
+        help="rate-limit every link to this many Mbps from the start of each run; omit for no limit",
+    )
     return parser.parse_args(argv)
 
 
@@ -1180,6 +1200,7 @@ def main(argv: list[str] | None = None) -> int:
             state_poll_decider=evalgen.parse_poll_decider_arg(args.poll_decider),
             workload=args.workload,
             disconnect_duration_s=evalgen.parse_disconnect_duration_arg(args.disconnect_duration_s),
+            bw_mbps=args.bw_mbps,
         )
     except (DirtySemindexError, gen.ExperimentError) as exc:
         print(f"semindex.evalrun: {exc}", file=sys.stderr)

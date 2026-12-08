@@ -270,7 +270,7 @@ def test_parse_experiment_rejects_an_unknown_event_type():
     raw = _minimal_raw(events=[{"at": 5, "type": "host_down", "host": 0}])
     with pytest.raises(ExperimentError) as exc_info:
         parse_experiment(raw)
-    assert str(exc_info.value) == "events[0].type must be one of ['host_app_restart', 'link_down', 'link_up']"
+    assert str(exc_info.value) == "events[0].type must be one of ['bw_set', 'host_app_restart', 'link_down', 'link_up']"
 
 
 def test_parse_experiment_rejects_a_link_event_missing_nodes():
@@ -297,6 +297,62 @@ def test_parse_experiment_accepts_a_restart_event():
     assert len(spec.events) == 1
     event = spec.events[0]
     assert (event.at, event.type, event.fields) == (5.0, "host_app_restart", {"host": 0, "downtime_s": 2})
+
+
+def test_parse_experiment_accepts_a_bw_set_event_on_a_link_in_either_order():
+    """A bw_set naming both ends of a link is kept as given, whichever end comes first."""
+    spec = parse_experiment(
+        _minimal_raw(
+            events=[
+                {"at": 0, "type": "bw_set", "nodes": [0, 1], "bandwidth": 10},
+                {"at": 0, "type": "bw_set", "nodes": [2, 1], "bandwidth": 0.5},
+            ]
+        )
+    )
+    assert [(e.at, e.type, e.fields) for e in spec.events] == [
+        (0.0, "bw_set", {"nodes": [0, 1], "bandwidth": 10}),
+        (0.0, "bw_set", {"nodes": [2, 1], "bandwidth": 0.5}),
+    ]
+
+
+@pytest.mark.parametrize(
+    "event, message",
+    [
+        ({"nodes": [0, 1]}, "events[0] missing required key: 'bandwidth'"),
+        ({"bandwidth": 10}, "events[0] missing required key: 'nodes'"),
+        ({"nodes": [0], "bandwidth": 10}, "events[0].nodes must be a 2-element list"),
+        ({"nodes": [0, 3], "bandwidth": 10}, "events[0].nodes[1] must be in range [0, 3)"),
+        ({"nodes": [0, 2], "bandwidth": 10}, "events[0].nodes must be the two ends of one of links"),
+        ({"nodes": [1, 1], "bandwidth": 10}, "events[0].nodes must be the two ends of one of links"),
+        ({"nodes": [0, 1], "bandwidth": "10"}, "events[0].bandwidth must be a number"),
+        ({"nodes": [0, 1], "bandwidth": True}, "events[0].bandwidth must be a number"),
+        ({"nodes": [0, 1], "bandwidth": 0}, "events[0].bandwidth must be a finite number > 0 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": -1}, "events[0].bandwidth must be a finite number > 0 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": float("nan")}, "events[0].bandwidth must be a finite number > 0 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": float("inf")}, "events[0].bandwidth must be a finite number > 0 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": 1000.5}, "events[0].bandwidth must be a finite number > 0 and <= 1000"),
+    ],
+)
+def test_parse_experiment_rejects_a_bad_bw_set_event(event, message):
+    """A bw_set must name the two ends of one link and a finite rate in (0, 1000] Mbps."""
+    raw = _minimal_raw(events=[{"at": 0, "type": "bw_set", **event}])
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(raw)
+    assert str(exc_info.value) == message
+
+
+def test_parse_experiment_accepts_the_largest_rate_mininet_applies():
+    """1000 Mbps is the top of Mininet's supported range, so it is accepted."""
+    spec = parse_experiment(_minimal_raw(events=[{"at": 0, "type": "bw_set", "nodes": [0, 1], "bandwidth": 1000}]))
+    assert spec.events[0].fields["bandwidth"] == 1000
+
+
+def test_generate_passes_a_bw_set_event_through_after_the_put():
+    """The bw_set reaches the ReCefore events list unchanged, right after the publisher's put."""
+    spec = parse_experiment(_minimal_raw(events=[{"at": 0, "type": "bw_set", "nodes": [1, 2], "bandwidth": 2.5}]))
+    events = generate(spec, "/abs/out/mini").recefore_config["events"]
+    assert [e["type"] for e in events] == ["put", "bw_set"]
+    assert events[1] == {"at": 0.0, "type": "bw_set", "nodes": [1, 2], "bandwidth": 2.5}
 
 
 # -- generate(): the full "must always emit" shape ---------------------------
