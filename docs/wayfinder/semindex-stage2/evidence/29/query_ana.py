@@ -27,6 +27,24 @@ In summary.csv they pool only the runs whose every node has window evidence
 (n_runs_bytes), while the rates pool all n_runs, so the two axes can rest on
 different runs when n_runs_bytes < n_runs.
 
+Intervals: every rate and bytes_per_h0_record carries a seed-level bootstrap
+95% interval (<col>_boot_lo / <col>_boot_hi), the interval spec.md fixes; the
+Wilson columns (<col>_lo / <col>_hi) are kept beside them only to show how much
+they understate the spread, since targets inside one run are not independent.
+The bootstrap resamples runs, not targets: one index matrix of BOOT_N rows, each
+row len(seeds) draws with replacement from positions in the sorted --seeds list,
+drawn once from default_rng(BOOT_SEED). Every stage and every D uses that same
+matrix, so resample b picks the same seeds in every stage, and a later paired
+comparison (stage A minus stage B, or D=20 against D=30, per resample) can
+rebuild it with boot_indices(len(seeds)) and take differences row by row. A
+resample's rate is the pooled ratio of counts summed over its drawn runs, never
+a mean of per-run rates. A seed in --seeds with no included run in a stage
+(missing or skipped) contributes zero counts whenever it is drawn there, so
+such a stage's resamples hold fewer runs than len(seeds); n_runs shows it.
+Resamples whose drawn runs hold no target (or no h0 record, for bytes) have no
+ratio and are left out of the percentiles (numpy's default linear
+interpolation at 2.5 and 97.5). numpy comes with the `plot` extra.
+
 Inputs are only meta.json, results.json, the generator's <name>.experiment.json and
 every node's events.jsonl. Record attrs come from the schedule the generator wrote
 (experiment.json), cross-checked against evalgen._record_schedule, never from the
@@ -47,6 +65,8 @@ import json
 import os
 import sys
 
+import numpy as np
+
 from semindex import evalagg, evalgen, gen
 from semindex.analyze import _created_ts_by_key, discover_node_events
 from semindex.check import CheckUsageError, read_results
@@ -57,6 +77,9 @@ ORIGIN = f"h{ORIGIN_HOST}"
 ATTR_KEYS = ("zone", "disaster", "media")
 CLASSES = ("ok", "stale_index", "body_unreached")
 LATENCY_QUANTILES = (0.5, 0.9, 0.99)
+BOOT_N = 2000
+BOOT_SEED = 20261208
+BOOT_PERCENTILES = (2.5, 97.5)
 
 
 class RunSkip(Exception):
@@ -235,7 +258,7 @@ def analyze_one(run: evalagg.RunRef, attr_filter: dict, deadlines_s: list[float]
     if body_measured and meta_filter is not None and meta_filter != attr_filter:
         raise RunSkip("query_filter_differs_from_cli")
     scored = score_run(nodes, t0.t0_ms, schedule, attr_filter, query_node, deadlines_s, body_measured)
-    run_fields = {"t0_source": t0.source, "query_node": query_node, "body_measured": body_measured}
+    run_fields = {"seed": run.seed, "t0_source": t0.source, "query_node": query_node, "body_measured": body_measured}
     return run_fields, scored
 
 
@@ -254,31 +277,81 @@ def _rate_cols(prefix: str, x: int | None, n: int) -> dict:
     }
 
 
-def summarize(stage_runs: dict[str, list[tuple[dict, dict]]], deadlines_s: list[float]) -> tuple[list, list]:
+def boot_indices(n_seeds: int) -> np.ndarray:
+    """The (BOOT_N, n_seeds) matrix of positions into the sorted seed list, from a fresh default_rng(BOOT_SEED)."""
+    return np.random.default_rng(BOOT_SEED).integers(0, n_seeds, size=(BOOT_N, n_seeds))
+
+
+def boot_ratio_interval(num: list[float], den: list[float], idx: np.ndarray) -> tuple[float | None, float | None]:
+    """Percentile interval of sum(num) / sum(den) over the runs each row of `idx` draws.
+
+    `num` and `den` are per-seed totals in sorted-seed order. Rows with a zero
+    denominator have no ratio and are dropped; (None, None) when none is left.
+    """
+    nums = np.asarray(num, dtype=float)[idx].sum(axis=1)
+    dens = np.asarray(den, dtype=float)[idx].sum(axis=1)
+    has_den = dens > 0
+    if not has_den.any():
+        return None, None
+    lo, hi = np.percentile(nums[has_den] / dens[has_den], BOOT_PERCENTILES)
+    return float(lo), float(hi)
+
+
+def _boot_cols(prefix: str, num: list[float] | None, den: list[float], idx: np.ndarray) -> dict:
+    """`<prefix>_boot_lo` / `<prefix>_boot_hi`; both None when the numerator is unknown."""
+    lo, hi = boot_ratio_interval(num, den, idx) if num is not None else (None, None)
+    return {f"{prefix}_boot_lo": lo, f"{prefix}_boot_hi": hi}
+
+
+def summarize(
+    stage_runs: dict[str, list[tuple[dict, dict]]], deadlines_s: list[float], seeds: list[int]
+) -> tuple[list, list]:
     """Pool included runs per stage into (summary rows per D, latency rows per population).
 
     Body classes are pooled only when every included run of the stage measured
     bodies; a mix would rate ok over a subset while counting targets over all.
+    `seeds` is the sorted --seeds list the bootstrap resamples positions of.
     """
     summary, latency = [], []
+    pos = {seed: i for i, seed in enumerate(seeds)}
+    idx = boot_indices(len(seeds))
+
+    def per_seed(runs: list[tuple[dict, dict]], value) -> list[float]:
+        """value(scored) summed per seed position; seeds without a run stay 0."""
+        out = [0.0] * len(seeds)
+        for f, s in runs:
+            out[pos[f["seed"]]] += value(s)
+        return out
+
     for stage, runs in stage_runs.items():
-        bytes_runs = [s for _, s in runs if s["control_bytes_sent_window"] is not None]
-        total_bytes = sum(s["control_bytes_sent_window"] for s in bytes_runs)
+        bytes_runs = [(f, s) for f, s in runs if s["control_bytes_sent_window"] is not None]
+        total_bytes = sum(s["control_bytes_sent_window"] for _, s in bytes_runs)
         bytes_cols = {
             "n_runs_bytes": len(bytes_runs),
-            "bytes_per_h0_record": _ratio(total_bytes, sum(s["n_h0_created_window"] for s in bytes_runs)),
-            "bytes_per_record": _ratio(total_bytes, sum(s["n_all_created_window"] for s in bytes_runs)),
+            "bytes_per_h0_record": _ratio(total_bytes, sum(s["n_h0_created_window"] for _, s in bytes_runs)),
+            "bytes_per_record": _ratio(total_bytes, sum(s["n_all_created_window"] for _, s in bytes_runs)),
+            **_boot_cols(
+                "bytes_per_h0_record",
+                per_seed(bytes_runs, lambda s: s["control_bytes_sent_window"]),
+                per_seed(bytes_runs, lambda s: s["n_h0_created_window"]),
+                idx,
+            ),
         }
         all_body = bool(runs) and all(f["body_measured"] for f, _ in runs)
         for d in deadlines_s:
             n = sum(s["per_deadline"][d]["n_targets"] for _, s in runs)
+            n_by_seed = per_seed(runs, lambda s: s["per_deadline"][d]["n_targets"])
             row = {"stage": stage, "deadline_s": d, "n_runs": len(runs), "n_targets": n}
             row["n_discovered"] = sum(s["per_deadline"][d]["n_discovered"] for _, s in runs)
             row.update(_rate_cols("discovered", row["n_discovered"], n))
+            row.update(_boot_cols("discovered", per_seed(runs, lambda s: s["per_deadline"][d]["n_discovered"]), n_by_seed, idx))
             for c in CLASSES:
-                x = sum(s["per_deadline"][d][f"n_{c}"] for _, s in runs) if all_body or c == "stale_index" else None
+                known = all_body or c == "stale_index"
+                x = sum(s["per_deadline"][d][f"n_{c}"] for _, s in runs) if known else None
                 row[f"n_{c}"] = x
                 row.update(_rate_cols(c, x, n))
+                x_by_seed = per_seed(runs, lambda s: s["per_deadline"][d][f"n_{c}"]) if known else None
+                row.update(_boot_cols(c, x_by_seed, n_by_seed, idx))
             row.update(bytes_cols)
             summary.append(row)
         for population in ("match", "all_h0"):
@@ -310,9 +383,11 @@ RECORDS_FIELDS = [
     "stored_latency_s", "fetched_latency_s", "follow_up_s", "censored",
 ]  # fmt: skip
 SUMMARY_FIELDS = [
-    "stage", "deadline_s", "n_runs", "n_targets", "n_discovered", "discovered_rate", "discovered_lo", "discovered_hi",
-    *[f"{c}_{s}" for c in CLASSES for s in ("rate", "lo", "hi")], *[f"n_{c}" for c in CLASSES],
-    "n_runs_bytes", "bytes_per_h0_record", "bytes_per_record",
+    "stage", "deadline_s", "n_runs", "n_targets", "n_discovered",
+    *[f"{c}_{s}" for c in ("discovered", *CLASSES) for s in ("rate", "lo", "hi", "boot_lo", "boot_hi")],
+    *[f"n_{c}" for c in CLASSES],
+    "n_runs_bytes", "bytes_per_h0_record", "bytes_per_h0_record_boot_lo", "bytes_per_h0_record_boot_hi",
+    "bytes_per_record",
 ]  # fmt: skip
 LATENCY_FIELDS = ["stage", "population", "n", "n_censored", *[f"km_q{round(q * 100)}_s" for q in LATENCY_QUANTILES]]
 
@@ -323,7 +398,7 @@ def run(args: argparse.Namespace) -> int:
     if not attr_filter:
         print("query_ana: give at least one of --zone, --disaster, --media", file=sys.stderr)
         return 2
-    seeds = set(parse_seeds(args.seeds))
+    seeds = parse_seeds(args.seeds)
     deadlines = sorted(args.deadline_s)
     os.makedirs(args.out, exist_ok=True)
     runs_rows, record_rows = [], []
@@ -353,7 +428,7 @@ def run(args: argparse.Namespace) -> int:
             for d in deadlines:
                 runs_rows.append({**run_cols, "deadline_s": d, **scored["per_deadline"][d]})
             record_rows.extend({**base, **r} for r in scored["records"])
-    summary, latency = summarize(stage_runs, deadlines)
+    summary, latency = summarize(stage_runs, deadlines, seeds)
     for name, fields, rows in (
         ("runs.csv", RUNS_FIELDS, runs_rows),
         ("records.csv", RECORDS_FIELDS, record_rows),
@@ -442,8 +517,54 @@ def selftest() -> int:
     assert not measures_bodies({"body_bytes": 64}, [])
 
     assert parse_seeds(["1-3", "7,9"]) == [1, 2, 3, 7, 9]
+    selftest_bootstrap()
     print("query_ana selftest: ok")
     return 0
+
+
+def selftest_bootstrap() -> None:
+    """Check the seed bootstrap on five synthetic seeds: fixed draws, pooled ratios, shared indices."""
+    idx = boot_indices(5)
+    assert idx.shape == (BOOT_N, 5) and (idx == boot_indices(5)).all()  # a fresh rng: every caller gets the same rows
+    assert idx[0].tolist() == [2, 4, 4, 2, 1], idx[0].tolist()
+    x, n = [1, 3, 0, 2, 4], [4, 4, 2, 5, 6]
+    assert boot_ratio_interval(x, n, idx) == (0.23529411764705882, 0.64), boot_ratio_interval(x, n, idx)
+    # The same interval from a plain loop: each row's ratio pools counts, it is not a mean of per-seed rates.
+    pooled = [sum(x[i] for i in row) / sum(n[i] for i in row) for row in idx.tolist()]
+    assert tuple(float(v) for v in np.percentile(pooled, BOOT_PERCENTILES)) == boot_ratio_interval(x, n, idx)
+    # Seeds with no run (zero counts): rows drawing only those have no ratio and drop out.
+    assert boot_ratio_interval([0, 0, 1, 0, 0], [0, 0, 5, 0, 0], idx) == (0.2, 0.2)
+    assert boot_ratio_interval([1, 2, 3, 4, 5], [2, 4, 6, 8, 10], idx) == (0.5, 0.5)
+    assert boot_ratio_interval([0] * 5, [0] * 5, idx) == (None, None)
+
+    def scored(n_t: int, n_ok: int, n_stale: int, sent: int | None, n_h0: int) -> dict:
+        """A score_run-shaped dict for one run with one D=20 and no records."""
+        per_d = {"n_targets": n_t, "n_discovered": n_t - n_stale, "n_ok": n_ok,
+                 "n_stale_index": n_stale, "n_body_unreached": n_t - n_stale - n_ok}  # fmt: skip
+        return {"records": [], "per_deadline": {20.0: per_d}, "n_h0_created_window": n_h0,
+                "n_all_created_window": 2 * n_h0, "control_bytes_sent_window": sent}  # fmt: skip
+
+    seeds = [161, 162, 163, 164, 165]
+    counts = [(4, 1, 1), (4, 3, 0), (2, 0, 2), (5, 2, 1), (6, 4, 1)]
+    a = [({"seed": s, "body_measured": True}, scored(*c, 100 * s, 10)) for s, c in zip(seeds, counts)]
+    # Stage b lacks seed 161 and has no bytes for seed 162: those positions count 0 when drawn.
+    b = [({"seed": s, "body_measured": True}, scored(*c, None if s == 162 else 1000, 10)) for s, c in zip(seeds, counts)][1:]
+    rows, _ = summarize({"a": a, "b": b}, [20.0], seeds)
+    ra, rb = rows
+    assert (ra["ok_boot_lo"], ra["ok_boot_hi"]) == boot_ratio_interval([1, 3, 0, 2, 4], [4, 4, 2, 5, 6], idx)
+    assert (rb["ok_boot_lo"], rb["ok_boot_hi"]) == boot_ratio_interval([0, 3, 0, 2, 4], [0, 4, 2, 5, 6], idx)
+    assert (ra["discovered_boot_lo"], ra["discovered_boot_hi"]) == boot_ratio_interval([3, 4, 0, 4, 5], [4, 4, 2, 5, 6], idx)
+    assert (ra["stale_index_boot_lo"], ra["body_unreached_boot_hi"]) == (
+        boot_ratio_interval([1, 0, 2, 1, 1], [4, 4, 2, 5, 6], idx)[0],
+        boot_ratio_interval([2, 1, 0, 2, 1], [4, 4, 2, 5, 6], idx)[1],
+    )
+    sent_a = [100.0 * s for s in seeds]
+    assert (ra["bytes_per_h0_record_boot_lo"], ra["bytes_per_h0_record_boot_hi"]) == boot_ratio_interval(sent_a, [10] * 5, idx)
+    assert (rb["bytes_per_h0_record_boot_lo"], rb["bytes_per_h0_record_boot_hi"]) == (100.0, 100.0)
+    # A stage with an unmeasured body run has no ok interval, but stale_index still has one.
+    c = [(dict(f, body_measured=f["seed"] != 163), s) for f, s in a]
+    rc = summarize({"c": c}, [20.0], seeds)[0][0]
+    assert (rc["ok_boot_lo"], rc["ok_boot_hi"], rc["stale_index_boot_lo"] is not None) == (None, None, True)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
