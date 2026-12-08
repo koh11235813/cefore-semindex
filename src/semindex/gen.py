@@ -227,6 +227,11 @@ _BW_SET_EVENT_REQUIRED = frozenset({"nodes", "bandwidth"})
 # still records the bw_set as successful, so a larger value would run unlimited
 # while every stored artifact says it was limited.
 BW_MBPS_MAX = 1000.0
+# 2026-12-08: Mininet writes the rate into tc as `%fMbit`, six decimals, so a rate
+# much below 1 kbit/s is rounded far from the one stored, and one below 1e-6
+# becomes `0.000000Mbit`, which tc would refuse with only a log line; either way
+# the run would not run at the rate every stored artifact names.
+BW_MBPS_MIN = 0.001
 _RESTART_EVENT_REQUIRED = frozenset({"host", "downtime_s"})
 # cefputfile's default block size (tools/cefputfile/cefputfile.c in Cefore), which
 # the body puts leave unset: a body no larger than this is exactly one chunk.
@@ -514,14 +519,14 @@ def _parse_fault(raw, hosts: int, agents: tuple[int, ...]) -> dict[int, tuple[Fa
 
 
 def parse_bw_mbps(raw, label: str) -> float:
-    """Validate one link rate in Mbps (a finite number, 0 < raw <= BW_MBPS_MAX) and return it as a float.
+    """Validate one link rate in Mbps (a finite number, BW_MBPS_MIN <= raw <= BW_MBPS_MAX) and return it as a float.
 
     Public so a sweep can refuse a bad rate once, up front, with the same rule
     the generated bw_set events are checked against here.
     """
     value = _require_number(raw, label)
-    if not math.isfinite(value) or value <= 0 or value > BW_MBPS_MAX:
-        raise ExperimentError(f"{label} must be a finite number > 0 and <= {BW_MBPS_MAX:g}")
+    if not math.isfinite(value) or value < BW_MBPS_MIN or value > BW_MBPS_MAX:
+        raise ExperimentError(f"{label} must be a finite number >= {BW_MBPS_MIN:g} and <= {BW_MBPS_MAX:g}")
     return value
 
 
@@ -883,7 +888,9 @@ def parse_body_bytes(raw) -> int | None:
     return value
 
 
-def parse_query(raw, hosts: int, agents: tuple[int, ...], probe_hosts: frozenset[int]) -> QuerySpec | None:
+def parse_query(
+    raw, hosts: int, agents: tuple[int, ...], probe_hosts: frozenset[int], *, have_body_bytes: bool
+) -> QuerySpec | None:
     """Validate the optional `query` top-level key, or None if absent.
 
     `{"host": h, "origin": o, "filter": {attr: value, ...}}`: the agent on `host`
@@ -891,7 +898,10 @@ def parse_query(raw, hosts: int, agents: tuple[int, ...], probe_hosts: frozenset
     entry, and fetches its body. An empty filter matches every record, as a
     probe with no attrs does. The host must not run probes: the agent fetches
     one body at a time, and a query sharing that with probes would change when
-    the probes' own fetches run.
+    the probes' own fetches run. 2026-12-08: a query also requires `body_bytes`.
+    Without it every record of the publisher names the one seed body put at t0, so
+    each fetch after the first could be answered by a copy of that same body, and
+    the fetch results would not say whether a record's own content was reachable.
     """
     if raw is None:
         return None
@@ -923,11 +933,14 @@ def parse_query(raw, hosts: int, agents: tuple[int, ...], probe_hosts: frozenset
         vocabulary = vocab_by_field[field_name]
         if not isinstance(filter_raw[field_name], str) or filter_raw[field_name] not in vocabulary:
             raise ExperimentError(f"query.filter.{field_name} must be one of {sorted(vocabulary)}")
+    # Last, so every malformed query still reports its own shape error first.
+    if not have_body_bytes:
+        raise ExperimentError("query requires body_bytes")
     return QuerySpec(host=host, origin=origin, filter=dict(filter_raw))
 
 
 def parse_sync_mode(
-    raw, *, have_policy: bool, have_rule: bool, have_redecide: bool, have_decider: bool
+    raw, *, have_policy: bool, have_rule: bool, have_redecide: bool, have_decider: bool, have_fault: bool
 ) -> str | None:
     """Validate the optional `sync_mode` top-level key, or None if absent.
 
@@ -936,7 +949,11 @@ def parse_sync_mode(
     0006). 2026-12-08: checked here as well as by the agent, with the agent's
     messages, so a full-mode run beside a poll mode that re-decides on a state
     reply -- which full mode never receives -- fails at generation, not after a
-    full run.
+    full run. A fault.drop_rec is refused here only, not by the agent: it withholds
+    a holder's replies to record Interests, which no node sends when every node runs
+    full mode, as every generated one does, so check.py's expected fetch timeouts
+    could never happen; an agent alone cannot tell whether its neighbors run full
+    mode too.
     """
     if raw is None:
         return None
@@ -948,6 +965,7 @@ def parse_sync_mode(
             ("state_poll_rule", have_rule),
             ("state_poll_decider", have_decider),
             ("state_poll_choice_redecide", have_redecide),
+            ("fault", have_fault),
         ):
             if present:
                 raise ExperimentError(f"sync_mode full cannot be combined with {key}")
@@ -1058,14 +1076,19 @@ def parse_experiment(raw: dict) -> ExperimentSpec:
         have_rule=state_poll_rule is not None,
         have_redecide=state_poll_choice_redecide is True,
         have_decider=state_poll_decider is not None,
+        have_fault=any(fault.values()),
     )
     # 2026-12-08: after every existing key, so none of their diagnostics changes.
     body_bytes = parse_body_bytes(raw.get("body_bytes"))
     query = parse_query(
-        raw.get("query"), hosts, agents, frozenset(h for h, entries in probes.items() if entries)
+        raw.get("query"),
+        hosts,
+        agents,
+        frozenset(h for h, entries in probes.items() if entries),
+        have_body_bytes=body_bytes is not None,
     )
 
-    all_at_s =[entry.at_s for entries in schedule.values() for entry in entries]
+    all_at_s = [entry.at_s for entries in schedule.values() for entry in entries]
     if all_at_s and min(all_at_s) < MIN_FIRST_RECORD_MARGIN_S:
         raise ExperimentError(
             f"earliest schedule at_s ({min(all_at_s)}) is below the "

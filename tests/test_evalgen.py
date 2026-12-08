@@ -1915,7 +1915,7 @@ def test_a_bw_mbps_prepends_one_bw_set_per_link_and_changes_nothing_else():
 def test_a_bad_bw_mbps_is_rejected_by_validate_settings_and_build_experiment(bad: float):
     """A rate that is not finite, not positive or above Mininet's 1000 Mbps range is refused
     up front, with the same rule the bw_set events are checked against."""
-    message = "bw_mbps must be a finite number > 0 and <= 1000"
+    message = "bw_mbps must be a finite number >= 0.001 and <= 1000"
     with pytest.raises(ExperimentError) as excinfo:
         evalgen.validate_settings(1, None, bw_mbps=bad)
     assert str(excinfo.value) == message
@@ -1943,7 +1943,7 @@ def test_cli_rejects_a_nan_bw_mbps(capsys):
     """--bw-mbps nan exits 1 with the exact diagnostic, before anything is written."""
     rc = evalgen.main(["--p", "0.2", "--seed", "7", "--stage", "s2", "--out", "/nonexistent/run", "--bw-mbps", "nan"])
     assert rc == 1
-    assert capsys.readouterr().err == "semindex.evalgen: bw_mbps must be a finite number > 0 and <= 1000\n"
+    assert capsys.readouterr().err == "semindex.evalgen: bw_mbps must be a finite number >= 0.001 and <= 1000\n"
 
 
 def test_a_bw_mbps_recefore_config_passes_recefore_config_validator():
@@ -2065,11 +2065,11 @@ def test_body_bytes_adds_only_its_key_and_renames_only_h0s_records():
 
 
 def test_a_query_filter_adds_the_query_on_h4_against_h0_by_default():
-    """--query-filter alone puts the query on h4 against origin h0; --query-host moves it."""
-    plain = evalgen.build_experiment(0.2, 7, "s2", "/out")
-    queried = evalgen.build_experiment(0.2, 7, "s2", "/out", query_filter={"zone": "zone1"})
+    """--query-filter without --query-host puts the query on h4 against origin h0; --query-host moves it."""
+    plain = evalgen.build_experiment(0.2, 7, "s2", "/out", body_bytes=64)
+    queried = evalgen.build_experiment(0.2, 7, "s2", "/out", body_bytes=64, query_filter={"zone": "zone1"})
     assert queried == {**plain, "query": {"host": 4, "origin": 0, "filter": {"zone": "zone1"}}}
-    moved = evalgen.build_experiment(0.2, 7, "s2", "/out", query_filter={}, query_host=3)
+    moved = evalgen.build_experiment(0.2, 7, "s2", "/out", body_bytes=64, query_filter={}, query_host=3)
     assert moved["query"] == {"host": 3, "origin": 0, "filter": {}}
     files = gen.generate(parse_experiment(queried), "/cfg")
     assert (files.agent_configs["h4"]["query_origin"], files.agent_configs["h4"]["query_filter"]) == (
@@ -2088,6 +2088,7 @@ def test_a_query_filter_adds_the_query_on_h4_against_h0_by_default():
         ({"query_filter": {}, "query_host": 2}, "query.host must not run probes"),
         ({"query_filter": {}, "query_host": 0}, "query.origin must differ from query.host"),
         ({"query_filter": {}, "query_host": 5}, "query.host must be in range [0, 5)"),
+        ({"query_filter": {"zone": "zone1"}}, "query requires body_bytes"),
     ],
 )
 def test_bad_body_or_query_settings_are_rejected_up_front(kwargs: dict, message: str):
@@ -2121,6 +2122,18 @@ def test_cli_rejects_a_query_filter_that_is_not_json(capsys):
     rc = evalgen.main(["--p", "0.2", "--seed", "7", "--stage", "s2", "--out", "/nonexistent/run", "--query-filter", "{"])
     assert rc == 1
     assert capsys.readouterr().err == "semindex.evalgen: --query-filter must be valid JSON\n"
+
+
+@pytest.mark.parametrize("text", ["null", "[]", '"zone1"'])
+def test_cli_rejects_a_query_filter_that_is_json_but_not_an_object(capsys, text: str):
+    """`null` exits 1 instead of running with no query; other non-objects keep gen's own message."""
+    rc = evalgen.main(
+        ["--p", "0.2", "--seed", "7", "--stage", "s2", "--out", "/nonexistent/run", "--body-bytes", "64",
+         "--query-filter", text]
+    )  # fmt: skip
+    assert rc == 1
+    expected = "--query-filter must be a JSON object" if text == "null" else "query.filter must be an object"
+    assert capsys.readouterr().err == f"semindex.evalgen: {expected}\n"
 
 
 def test_a_body_and_query_recefore_config_passes_recefore_config_validator():

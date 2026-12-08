@@ -13,7 +13,7 @@ The Publisher is still `cefputfile`, the command ReCefore's `put` runs. Only the
 
 ## Consequences
 
-- Body puts have no results.json rows. The validity check reads h0's `body_puts.jsonl` instead and flags each body without a successful line as `body_put_failed:<seq>`, or the whole file as `body_puts_unreadable:h0`. The seed put keeps its own check.
+- Body puts have no results.json rows. The validity check reads h0's `body_puts.jsonl` instead and flags each body without a successful line as `body_put_failed:<seq>`, each whose put started more than the record-schedule slack past its time as `body_put_late:<seq>`, or the whole file as `body_puts_unreadable:h0`. The seed put keeps its own check.
 - A body is at most 1024 bytes, cefputfile's default block size, so it is exactly one chunk. The put passes no block size.
 - The body name uses the seq the agent will give the record. The generator ranks the schedule by `at_s`, ties in schedule order, which is the order the agent creates records in.
 - h2's probes fetch whatever their first match names, so with bodies a probe of an h0 record fetches an N-byte body rather than the seed body.

@@ -13,6 +13,19 @@ store it within D of its creation, else `ok` when a successful body_fetch at the
 query node landed within D, else `body_unreached`. A run with no query (no
 query_filter in meta.json and no query_match/body_fetch line at the query node)
 cannot say anything about bodies, so a discovered target's class is left empty there.
+2026-12-08: so is a run without body_bytes in meta.json, query or not: its h0
+records all name the one seed body put at t0, so a fetch says nothing about a
+record's own body.
+
+The bytes columns: control_bytes_sent_window is the sum over every node of the
+application-level control bytes it sent (sync Interest names and reply names
+plus payloads) inside [WINDOW_START_S, WINDOW_END_S]; body fetches are not in it.
+bytes_per_h0_record divides that by the records h0 created inside the window and
+bytes_per_record by the records every origin created there. Both are every
+origin's sync traffic over a record count, not per target and not h0's share.
+In summary.csv they pool only the runs whose every node has window evidence
+(n_runs_bytes), while the rates pool all n_runs, so the two axes can rest on
+different runs when n_runs_bytes < n_runs.
 
 Inputs are only meta.json, results.json, the generator's <name>.experiment.json and
 every node's events.jsonl. Record attrs come from the schedule the generator wrote
@@ -189,6 +202,15 @@ def score_run(
     }
 
 
+def measures_bodies(meta: dict, query_node_events: list[dict]) -> bool:
+    """Whether a run's body fetches say anything about h0's per-record bodies: it ran a
+    query (by meta.json or by its query node's own lines) and gave h0's records bodies."""
+    ran_query = meta.get("query_filter") is not None or any(
+        e.get("event") in ("query_match", "body_fetch") for e in query_node_events
+    )
+    return meta.get("body_bytes") is not None and ran_query
+
+
 def analyze_one(run: evalagg.RunRef, attr_filter: dict, deadlines_s: list[float]) -> tuple[dict, dict]:
     """Read and score one run dir; returns (run-level fields, score_run output). RunSkip on refusal."""
     if not evalagg.run_has_done_marker(run.run_dir):
@@ -207,8 +229,7 @@ def analyze_one(run: evalagg.RunRef, attr_filter: dict, deadlines_s: list[float]
     query_host = meta.get("query_host", evalgen.DEFAULT_QUERY_HOST)
     query_node = f"h{query_host}"
     meta_filter = meta.get("query_filter")
-    body_lines = any(e.get("event") in ("query_match", "body_fetch") for e in nodes.get(query_node, []))
-    body_measured = meta_filter is not None or body_lines
+    body_measured = measures_bodies(meta, nodes.get(query_node, []))
     # Records outside the run's own query were never fetched, so scoring them
     # against another filter would count them as body_unreached.
     if body_measured and meta_filter is not None and meta_filter != attr_filter:
@@ -413,6 +434,12 @@ def selftest() -> int:
         assert str(exc) == "h0_seq3_created_off_schedule", str(exc)
     else:
         raise AssertionError("a record created 2 s off schedule was scored")
+
+    fetch_line = [{"event": "body_fetch"}]
+    assert measures_bodies({"query_filter": {}, "body_bytes": 64}, [])
+    assert measures_bodies({"body_bytes": 64}, fetch_line)
+    assert not measures_bodies({"query_filter": {}}, fetch_line)  # every record names the seed body
+    assert not measures_bodies({"body_bytes": 64}, [])
 
     assert parse_seeds(["1-3", "7,9"]) == [1, 2, 3, 7, 9]
     print("query_ana selftest: ok")

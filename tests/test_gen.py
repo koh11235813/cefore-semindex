@@ -326,15 +326,17 @@ def test_parse_experiment_accepts_a_bw_set_event_on_a_link_in_either_order():
         ({"nodes": [1, 1], "bandwidth": 10}, "events[0].nodes must be the two ends of one of links"),
         ({"nodes": [0, 1], "bandwidth": "10"}, "events[0].bandwidth must be a number"),
         ({"nodes": [0, 1], "bandwidth": True}, "events[0].bandwidth must be a number"),
-        ({"nodes": [0, 1], "bandwidth": 0}, "events[0].bandwidth must be a finite number > 0 and <= 1000"),
-        ({"nodes": [0, 1], "bandwidth": -1}, "events[0].bandwidth must be a finite number > 0 and <= 1000"),
-        ({"nodes": [0, 1], "bandwidth": float("nan")}, "events[0].bandwidth must be a finite number > 0 and <= 1000"),
-        ({"nodes": [0, 1], "bandwidth": float("inf")}, "events[0].bandwidth must be a finite number > 0 and <= 1000"),
-        ({"nodes": [0, 1], "bandwidth": 1000.5}, "events[0].bandwidth must be a finite number > 0 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": 0}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": -1}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": float("nan")}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": float("inf")}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": 1000.5}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": 0.0009}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": 1e-7}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
     ],
 )
 def test_parse_experiment_rejects_a_bad_bw_set_event(event, message):
-    """A bw_set must name the two ends of one link and a finite rate in (0, 1000] Mbps."""
+    """A bw_set must name the two ends of one link and a finite rate in [0.001, 1000] Mbps."""
     raw = _minimal_raw(events=[{"at": 0, "type": "bw_set", **event}])
     with pytest.raises(ExperimentError) as exc_info:
         parse_experiment(raw)
@@ -345,6 +347,12 @@ def test_parse_experiment_accepts_the_largest_rate_mininet_applies():
     """1000 Mbps is the top of Mininet's supported range, so it is accepted."""
     spec = parse_experiment(_minimal_raw(events=[{"at": 0, "type": "bw_set", "nodes": [0, 1], "bandwidth": 1000}]))
     assert spec.events[0].fields["bandwidth"] == 1000
+
+
+def test_parse_experiment_accepts_the_smallest_rate_mininet_renders_closely():
+    """0.001 Mbps, the floor, is accepted: Mininet's six-decimal rate still renders it exactly."""
+    spec = parse_experiment(_minimal_raw(events=[{"at": 0, "type": "bw_set", "nodes": [0, 1], "bandwidth": 0.001}]))
+    assert spec.events[0].fields["bandwidth"] == 0.001
 
 
 def test_generate_passes_a_bw_set_event_through_after_the_put():
@@ -1103,6 +1111,16 @@ def test_parse_experiment_rejects_a_bad_sync_mode(overrides: dict, message: str)
     assert str(exc_info.value) == message
 
 
+def test_parse_experiment_rejects_a_fault_beside_full_sync_mode():
+    """A drop_rec fault never fires in full mode, where no node sends a record Interest."""
+    fault = {"1": {"drop_rec": [{"origin": "h0", "seq": 1, "times": 1}]}}
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(_minimal_raw(sync_mode="full", fault=fault))
+    assert str(exc_info.value) == "sync_mode full cannot be combined with fault"
+    assert parse_experiment(_minimal_raw(sync_mode="diff", fault=fault)).sync_mode == "diff"
+    assert parse_experiment(_minimal_raw(sync_mode="full", fault={"1": {"drop_rec": []}})).sync_mode == "full"
+
+
 def test_a_generated_full_sync_mode_config_validates_as_a_full_mode_agent():
     """The agent accepts what gen writes for full mode."""
     configs = generate(parse_experiment(_minimal_raw(sync_mode="full")), "/cfg").agent_configs
@@ -1253,10 +1271,12 @@ def test_parse_experiment_accepts_body_bytes_at_both_ends():
 
 def test_a_query_reaches_only_the_query_hosts_agent_config():
     """The query host's config gains query_origin and query_filter; no other config changes."""
-    plain = generate(parse_experiment(_minimal_raw(agents=[0, 1, 2])), "/cfg/mini")
+    plain = generate(parse_experiment(_minimal_raw(agents=[0, 1, 2], body_bytes=100)), "/cfg/mini")
     queried = generate(
         parse_experiment(
-            _minimal_raw(agents=[0, 1, 2], query={"host": 2, "origin": 0, "filter": {"zone": "zone1"}})
+            _minimal_raw(
+                agents=[0, 1, 2], body_bytes=100, query={"host": 2, "origin": 0, "filter": {"zone": "zone1"}}
+            )
         ),
         "/cfg/mini",
     )
@@ -1296,6 +1316,13 @@ def test_parse_experiment_rejects_a_bad_query(query, message):
     with pytest.raises(ExperimentError) as exc_info:
         parse_experiment(_minimal_raw(query=query))
     assert str(exc_info.value) == message
+
+
+def test_parse_experiment_rejects_a_well_formed_query_without_body_bytes():
+    """Without per-record bodies every fetch would be of the one seed body, so the query is refused."""
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(_minimal_raw(query={"host": 1, "origin": 0, "filter": {"zone": "zone1"}}))
+    assert str(exc_info.value) == "query requires body_bytes"
 
 
 def test_parse_experiment_rejects_a_query_on_a_probe_host():

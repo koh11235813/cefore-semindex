@@ -1489,7 +1489,7 @@ def test_main_refuses_a_zero_bw_mbps_before_any_run(tmp_path: Path, monkeypatch,
     )
     assert rc == 2
     assert calls == []
-    assert capsys.readouterr().err == "semindex.evalrun: bw_mbps must be a finite number > 0 and <= 1000\n"
+    assert capsys.readouterr().err == "semindex.evalrun: bw_mbps must be a finite number >= 0.001 and <= 1000\n"
 
 
 @pytest.mark.parametrize(

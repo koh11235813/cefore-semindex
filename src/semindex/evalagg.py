@@ -59,7 +59,11 @@ plotting tool can read a table directly, no reshaping:
   never the full `probe_issued_total`.
 - decisions.csv: one row per (p, kind, field) -- see `build_decisions_rows`
   for the full field list and why a boolean field (`truncated`) reports
-  a `frequency` instead of a median.
+  a `frequency` instead of a median. 2026-12-08: in a sync_mode "full" run
+  the tracker never sees a state reply, so `hi` still follows what the node
+  holds, but `missing` and `in_flight` stay 0 and the `advertised_*` fields
+  are empty: those rows say nothing about a backlog and cannot be compared
+  with a diff run's.
 - probes.csv: one row per (run, in-window probe) -- the probe's own
   config query, discovery/retrieval outcome, `oldest_match_age_s` (probe
   at_s minus the earliest matching record scheduled at or before it, on

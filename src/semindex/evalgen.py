@@ -385,7 +385,8 @@ def validate_settings(
     included, or a sync mode gen.parse_sync_mode would refuse, full mode beside a
     poll mode that re-decides on a state reply included, or a body size
     gen.parse_body_bytes would refuse, or a query (see `_query`) gen.parse_query
-    would refuse, a query host without a filter included.
+    would refuse, a query host without a filter and a filter without a body size
+    included.
 
     Public so a sweep can refuse bad settings once, up front, instead of failing
     every (p, seed) run of it the same way.
@@ -443,11 +444,16 @@ def validate_settings(
         have_rule=state_poll_rule is not None,
         have_redecide=state_poll_choice_redecide is True,
         have_decider=state_poll_decider is not None,
+        have_fault=False,
     )
     # 2026-12-08: after every existing knob, so none of their diagnostics changes.
     gen.parse_body_bytes(body_bytes)
     gen.parse_query(
-        _query(query_filter, query_host), HOSTS, AGENTS, frozenset({PROBE_HOST})
+        _query(query_filter, query_host),
+        HOSTS,
+        AGENTS,
+        frozenset({PROBE_HOST}),
+        have_body_bytes=body_bytes is not None,
     )
 
 
@@ -473,9 +479,13 @@ def parse_query_filter_arg(text: str | None) -> dict | None:
     """Parse the `--query-filter` CLI string as JSON, or None when the flag was not given.
 
     Only the JSON itself here; its shape is gen.parse_query's to check, reached
-    through validate_settings.
+    through validate_settings. 2026-12-08: `null` is refused here rather than
+    read as the flag left out, which would run a query-less sweep with exit 0.
     """
-    return _parse_json_arg(text, "--query-filter")
+    parsed = _parse_json_arg(text, "--query-filter")
+    if text is not None and parsed is None:
+        raise gen.ExperimentError("--query-filter must be a JSON object")
+    return parsed
 
 
 def validate_disconnect_duration(p: float, disconnect_duration_s: tuple[float, float] | None) -> None:
@@ -878,8 +888,8 @@ def build_experiment(
     `body_bytes` (2026-12-08) gives each of h0's records a body of its own of that
     many bytes, put at the record's time (ADR 0007), and `query_filter` with
     `query_host` (default DEFAULT_QUERY_HOST) has that host's agent fetch the body
-    of every h0 record it stores that matches the filter; each is written only
-    when given.
+    of every h0 record it stores that matches the filter, and requires
+    `body_bytes`; each is written only when given.
     The defaults give stage 1's schedule and agent configs, byte for byte.
 
     2026-10-29: the agents' own synchronous default changed from SQLite's FULL
@@ -1200,7 +1210,7 @@ def add_body_and_query_args(parser: argparse.ArgumentParser) -> None:
         default=None,
         dest="query_filter",
         help='attrs as JSON, e.g. \'{"zone": "zone1"}\': the query host fetches the body of every h0 record '
-        "it stores that matches; omit for no query",
+        "it stores that matches; requires --body-bytes; omit for no query",
     )
     parser.add_argument(
         "--query-host",

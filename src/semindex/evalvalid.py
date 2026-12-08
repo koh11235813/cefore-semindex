@@ -502,13 +502,16 @@ def _check_link_events(experiment: dict, results: list[dict]) -> list[str]:
 
 
 def _check_bw_set_events(experiment: dict, results: list[dict]) -> list[str]:
-    """Every scheduled bw_set has a successful results.json row, matched by (nodes, scheduled_at).
+    """Every scheduled bw_set has a successful results.json row, matched by (nodes, scheduled_at),
+    and one scheduled before the window landed before the window started.
 
-    No lateness check, unlike the link events: a rate set at at = 0 runs one
-    tc reconfiguration after another on the scheduler's single thread, so the
-    last of them legitimately fires later than the first, and a rate that
-    lands a moment late changes nothing the window measures. A run without
-    bw_set events gets no flag from here at all.
+    Not the link events' 0.5 s tolerance: a rate set at at = 0 runs one tc
+    reconfiguration after another on the scheduler's single thread, so the last
+    of them legitimately fires later than the first, and a rate that lands a
+    moment late changes nothing the window measures. 2026-12-08: one that lands
+    at or after evalgen.WINDOW_START_S (`actual_at` runs from t0) leaves part of
+    the window unlimited while the run's meta still names the rate, so it is
+    flagged `bw_set_late`. A run without bw_set events gets no flag from here at all.
     """
     flags: list[str] = []
     rows = [r for r in results if r.get("op_type") == "event" and r.get("event_type") == "bw_set"]
@@ -522,12 +525,18 @@ def _check_bw_set_events(experiment: dict, results: list[dict]) -> list[str]:
             for row in rows
             if row.get("scheduled_at") == at and list((row.get("event") or {}).get("nodes") or []) == nodes
         ]
-        if not any(row.get("success") is True for row in matched):
-            flags.append(f"bw_set_failed:{nodes[0]}-{nodes[1]}:at{at:g}")
+        succeeded = [row for row in matched if row.get("success") is True]
+        label = f"{nodes[0]}-{nodes[1]}:at{at:g}"
+        if not succeeded:
+            flags.append(f"bw_set_failed:{label}")
+        elif at < evalgen.WINDOW_START_S and not any(
+            row.get("actual_at") is not None and row["actual_at"] < evalgen.WINDOW_START_S for row in succeeded
+        ):
+            flags.append(f"bw_set_late:{label}")
     return flags
 
 
-def _check_body_puts(run_dir: str, experiment: dict) -> list[str]:
+def _check_body_puts(run_dir: str, experiment: dict, t0_ms: float | None) -> list[str]:
     """With `body_bytes` (2026-12-08), every per-record body put has a successful line in
     the publisher's body_puts.jsonl, matched by content name; without it, no flag at all.
 
@@ -535,6 +544,14 @@ def _check_body_puts(run_dir: str, experiment: dict) -> list[str]:
     rule. A missing or unreadable file is one flag, not one per body; a body with no
     line, or none that succeeded, is flagged by its seq. The seed put keeps its own
     check (`_check_put`), with or without bodies.
+
+    A body whose earliest successful put started more than RECORD_SCHEDULE_SLACK_S
+    past its record's at_s is flagged `body_put_late:<seq>`: a fetch that reached
+    the publisher before the body existed would be scored as the network's failure.
+    Judged on `started_ms`, not on the line's `ts_ms`: that one is written only
+    after cefputfile exits, and cefputfile sleeps 1 s before exiting, so it would
+    sit close to the slack on a healthy put. With t0 undetermined, which is
+    already flagged on its own, lateness is not judged.
     """
     if experiment.get("body_bytes") is None:
         return []
@@ -546,12 +563,22 @@ def _check_body_puts(run_dir: str, experiment: dict) -> list[str]:
         rows = read_events(path)
     except (OSError, CheckUsageError):
         return [f"body_puts_unreadable:{node}"]
-    succeeded = {row.get("uri") for row in rows if row.get("event") == "body_put" and row.get("success") is True}
-    return [
-        f"body_put_failed:{seq}"
-        for seq in sorted(gen.creation_seqs([e["at_s"] for e in entries]))
-        if gen.body_uri(host, seq) not in succeeded
-    ]
+    started_ms_by_uri: dict[str, float] = {}
+    for row in rows:
+        if row.get("event") == "body_put" and row.get("success") is True:
+            uri, started_ms = row.get("uri"), row.get("started_ms")
+            if uri not in started_ms_by_uri or started_ms < started_ms_by_uri[uri]:
+                started_ms_by_uri[uri] = started_ms
+    flags = []
+    for seq, entry in sorted(zip(gen.creation_seqs([e["at_s"] for e in entries]), entries)):
+        uri = gen.body_uri(host, seq)
+        if uri not in started_ms_by_uri:
+            flags.append(f"body_put_failed:{seq}")
+        elif t0_ms is not None:
+            late_s = (started_ms_by_uri[uri] - t0_ms) / 1000.0 - entry["at_s"]
+            if late_s > RECORD_SCHEDULE_SLACK_S:
+                flags.append(f"body_put_late:{seq}")
+    return flags
 
 
 def _check_tracebacks(run_dir: str, agents: list[int]) -> list[str]:
@@ -603,7 +630,7 @@ def validate(run_dir: str) -> dict:
     record_flags, record_deviations = _check_records(experiment, nodes_events, t0_ms)
     flags += record_flags
     flags += _check_tracebacks(run_dir, agents)
-    flags += _check_body_puts(run_dir, experiment)
+    flags += _check_body_puts(run_dir, experiment, t0_ms)
 
     try:
         results = read_results(run_dir)

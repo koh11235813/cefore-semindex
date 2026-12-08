@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from semindex import evalgen
+from semindex import evalgen, gen
 from semindex.evalvalid import ValidityUsageError, validate
 
 # A fixed epoch base (ms) standing in for the one real t0_ms every agent in
@@ -600,7 +600,7 @@ def _build_bw_run(tmp_path: Path, *, bw_rows) -> tuple[Path, dict]:
 
 
 def test_validate_accepts_a_run_whose_bw_set_rows_all_succeeded(tmp_path: Path):
-    """bw_set events are not link events: successful rows give no flag, even when they fired late."""
+    """bw_set events are not link events: successful rows give no flag, even 1.5 s late."""
     run_dir, _raw = _build_bw_run(tmp_path, bw_rows=lambda evs: [_bw_row(e, actual_at=1.5) for e in evs])
     assert validate(str(run_dir))["flags"] == []
 
@@ -611,6 +611,29 @@ def test_validate_flags_a_failed_bw_set_row(tmp_path: Path):
         tmp_path, bw_rows=lambda evs: [_bw_row(e, success=(e["nodes"] != [2, 3])) for e in evs]
     )
     assert validate(str(run_dir))["flags"] == ["bw_set_failed:2-3:at0"]
+
+
+@pytest.mark.parametrize(
+    "actual_at, flags",
+    [
+        (9.99, []),
+        (evalgen.WINDOW_START_S, ["bw_set_late:1-2:at0"]),
+        (None, ["bw_set_late:1-2:at0"]),
+    ],
+)
+def test_validate_flags_a_bw_set_that_landed_after_the_window_opened(tmp_path: Path, actual_at, flags):
+    """A successful bw_set that fired at or after the window start, or at no recorded time,
+    left part of the window unlimited, and is flagged by its link and time."""
+
+    def rows(evs: list[dict]) -> list[dict]:
+        """Every bw_set on time but 1-2's, which lands at `actual_at` or carries none at all."""
+        out = [_bw_row(e, actual_at=0.2) for e in evs]
+        late = next(row for row in out if row["event"]["nodes"] == [1, 2])
+        late["actual_at"] = actual_at
+        return out
+
+    run_dir, _raw = _build_bw_run(tmp_path, bw_rows=rows)
+    assert validate(str(run_dir))["flags"] == flags
 
 
 def test_validate_flags_a_bw_set_with_no_row(tmp_path: Path):
@@ -656,6 +679,30 @@ def test_validate_flags_each_body_put_that_failed_or_has_no_line(tmp_path: Path)
         tmp_path, put_rows=lambda uris: [_body_put_row(uris[1], 1)] + [_body_put_row(u) for u in uris[3:]]
     )
     assert validate(str(run_dir))["flags"] == ["body_put_failed:1", "body_put_failed:2", "body_put_failed:3"]
+
+
+def _h0_at_s_by_seq() -> dict[int, float]:
+    """seq -> at_s of h0's records in `_build_body_run`'s experiment, by the generator's own rule."""
+    at_s = [e["at_s"] for e in evalgen.build_experiment(0.2, 7, "s1", "/unused", body_bytes=64)["schedule"]["0"]]
+    return dict(zip(gen.creation_seqs(at_s), at_s))
+
+
+def _timed_put_row(uri: str, seq: int, late_s: float) -> dict:
+    """A successful body_puts.jsonl line for `seq` whose cefputfile started `late_s` past its record's time."""
+    return {**_body_put_row(uri), "started_ms": _ts_ms(_h0_at_s_by_seq()[seq] + late_s)}
+
+
+def test_validate_flags_a_body_put_that_started_past_the_schedule_slack(tmp_path: Path):
+    """A put started 1.6 s past its record's time is flagged by seq; 1.4 s is inside the slack,
+    and a late retry beside an earlier success is judged on the earlier one."""
+    run_dir, _raw = _build_body_run(
+        tmp_path,
+        put_rows=lambda uris: [
+            _timed_put_row(uri, seq, 1.6 if seq == 2 else 1.4) for seq, uri in enumerate(uris, start=1)
+        ]
+        + [_timed_put_row(uris[0], 1, 20.0)],
+    )
+    assert validate(str(run_dir))["flags"] == ["body_put_late:2"]
 
 
 def test_validate_flags_a_missing_body_puts_file_once(tmp_path: Path):
