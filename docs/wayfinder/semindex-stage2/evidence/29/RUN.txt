@@ -1,0 +1,41 @@
+How the 640 runs of evidence/29 were run and scored.
+
+Checkout and commits (first "== commit" lines of /home/lab_shared/ev29-runs/sweep.log, verbatim):
+  == commit 02c077e3bc7b55d845416a8a6d7b6a72d3aa0af8 dirty=0 src-equal-to 5f2f558637f304b5a588de58a2427a18779971ba recefore a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c dirty=0 start 2026-12-08T23:29:54+09:00
+  - The first start ran from /home/lab_shared/wt/semindex-fullsync at 02c077e. Its second run refused
+    (evalrun exit 2, "semindex tree ... is not confirmed clean") because a script was being edited in
+    that worktree, and main29.sh stopped the sweep. Only s29full3p695_nobw seed 161 had run.
+  - Restarted 2026-12-08T23:33:04+09:00 from a dedicated detached checkout,
+    W=/home/lab_shared/wt/semindex-ev29run at 02c077e (src byte-equal to 5f2f558); recefore a54da93.
+Finish (verbatim): == main29 sweep finished 2026-12-10T04:37:20+09:00
+
+Command, from /home/lab_shared, under setsid nohup:
+  sudo env W=/home/lab_shared/wt/semindex-ev29run bash $W/docs/wayfinder/semindex-stage2/evidence/29/main29.sh sweep >> /home/lab_shared/ev29-runs/sweep.log 2>&1
+Order: seeds 161 to 180 outer; within each seed the 8 arms (full3p695 full6p0 full10p043 b3p695 b6p0
+b10p043 t37r f), each as nobw, bw0p01, bw0p1, bw1p0.
+
+Two runs broken by another thread's Mininet test (mn -c and Cefore kills, about 00:50-01:06 JST on
+2026-12-09), both rc=124, wall 400 s, 10 flags:
+  s29f_bw0p1 seed 161, s29full3p695_nobw seed 162
+  Moved to /home/lab_shared/ev29-runs/_broken-2026-12-09/ and redone by re-running the same command
+  (2026-12-10T08:45:42+09:00 to 08:52:25+09:00); evalrun skipped every other (stage, seed) by its DONE.
+
+Outcome, counted from sweep.log and every meta.json:
+  - 640 run directories with DONE; 640 lines "rc=0 ... valid=True flags=0"; no flagged run is left.
+  - wall time per run 153.9 s to 158.7 s, mean 158.1 s.
+Store: /home/lab_shared/ev29-runs/<stage>/p0.2/<seed>/ (not /home/lab_shared/semindex-eval, which is
+read only for this project).
+
+Scoring (from /home/lab_shared/wt/semindex-fullsync at a3f29b3):
+  PYTHONPATH=$PWD/src .venv/bin/python3 docs/wayfinder/semindex-stage2/evidence/29/query_ana.py \
+    --store /home/lab_shared/ev29-runs --stages <the 32 s29* stages> --p 0.2 --seeds 161-180 \
+    --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev29-ana
+  -> "query_ana: 640 runs scored, 0 skipped"
+  PYTHONPATH=$PWD/src .venv/bin/python3 docs/wayfinder/semindex-stage2/evidence/29/query_fig.py \
+    --summary /home/lab_shared/ev29-ana/summary.csv --prefix s29 --out /home/lab_shared/ev29-ana
+  results/ holds summary.csv, latency.csv, runs.csv and the PNG figures copied from there.
+  records.csv (5.4 MB, one row per in-window h0 record) stays at /home/lab_shared/ev29-ana/records.csv.
+
+Trial before the sweep (dev seeds 71-72, 32 runs; store /home/lab_shared/ev29-trial) and the four
+single-run checks at 10 kbps / 1 Mbps (store /home/lab_shared/ev29-smoke) were used only to confirm
+that the limit is in effect and to choose the deadlines; none of their numbers enter results/.
