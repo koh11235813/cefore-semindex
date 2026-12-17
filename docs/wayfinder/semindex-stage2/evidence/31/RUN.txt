@@ -1,0 +1,51 @@
+How the 200 runs of evidence/31 are to be run (skeleton; fill in the <...> fields after the sweep).
+
+Run checkout: a dedicated detached worktree, clean, at the commit that holds this file, e.g.
+  git -C /home/lab_shared/cefore-semindex worktree add --detach /home/lab_shared/wt/semindex-ev31run <commit>
+main31.sh refuses to start unless $W's src equals 5f2f558637f304b5a588de58a2427a18779971ba and
+$W has no uncommitted change. Invoke main31.sh from $W itself: wire_watch.sh is taken from the
+directory main31.sh lives in. ReCefore stays at a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c.
+Cefore on mininet-debian: 0.12.1 (since 2026-12-17; evidence/29 and /30 ran on 0.12.0).
+
+Before launch: no Mininet / cefnetd / csmgrd / other sweep process running (main31.sh also refuses).
+
+Smoke (dev seed 71, s31b0p5_nobw and s31b0p5_bw0p1, separate store /home/lab_shared/ev31-smoke;
+the smoke never writes to /home/lab_shared/ev31-runs):
+  W=/home/lab_shared/wt/semindex-ev31run
+  sudo env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/31/main31.sh smoke
+  Check: both runs valid; /home/lab_shared/ev31-smoke/_wire/s31b0p5_{nobw,bw0p1}_seed71.tsv each
+  hold "if" lines for the 8 ports s0-eth1 .. s3-eth2 covering t0+10 s .. t0+130 s; the bw0p1 file
+  also holds "tc" lines (HTB class); then
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$W/src /home/lab_shared/cefore-semindex/.venv/bin/python3 -B \
+    $W/docs/wayfinder/semindex-stage2/evidence/31/wire31.py --store /home/lab_shared/ev31-smoke \
+    --p 0.2 --seeds 71 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev31-smoke-ana
+  reports 2 runs with full wire coverage.
+
+Sweep, from /home/lab_shared, under setsid nohup:
+  W=/home/lab_shared/wt/semindex-ev31run
+  sudo setsid nohup env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/31/main31.sh sweep \
+    >> /home/lab_shared/ev31-runs-sweep.log 2>&1 &
+  (/home/lab_shared/ev31-runs-sweep.log sits next to the store because main31.sh creates the store
+  itself on the first run.)
+
+Checkout and commits (verbatim from the sweep log):
+  <== commit ... line>
+  <== main31 sweep finished ... line>
+
+Order: seeds 161 to 180 outer; within each seed b0p5, b1p0, b1p5, b2p0, b3p695, each under nobw
+then bw0p1 (10 stages, 10 runs per seed).
+
+Outcome (to be counted from the sweep log and every meta.json):
+  - Total runs: <200>; DONE: <>; valid with flags=[]: <>; "== exit 0 :" lines: <>.
+  - Invalid / broken runs and where they were moved: <>.
+  - Wire files: <200> under /home/lab_shared/ev31-runs/_wire/; runs without full wire coverage: <>.
+
+Stores:
+  - Runs: /home/lab_shared/ev31-runs/<stage>/p0.2/<seed>/
+  - Wire counters: /home/lab_shared/ev31-runs/_wire/<stage>_seed<seed>.tsv
+
+Scoring:
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$W/src /home/lab_shared/cefore-semindex/.venv/bin/python3 -B \
+    $W/docs/wayfinder/semindex-stage2/evidence/31/wire31.py --store /home/lab_shared/ev31-runs \
+    --p 0.2 --seeds 161-180 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev31-ana/wire
+  -> <wire31 summary line>
