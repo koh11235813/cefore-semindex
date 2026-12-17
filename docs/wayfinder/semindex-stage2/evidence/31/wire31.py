@@ -15,7 +15,10 @@ Window: t0 from evalagg.derive_t0_ms (as query_ana and traffic31), window
 the samples are unwrapped into one cumulative series (a new ifindex, or a counter that went
 down, starts a new segment whose counter is taken to have been 0 at the previous sample),
 and the value at each window edge is the linear interpolation between the two samples
-bracketing it. A port whose samples do not reach both edges is "uncovered".
+bracketing it. A port whose samples do not reach both edges is "uncovered". Samples are
+kept in file order, which is the order each port was read in; a ts lower than the one
+before it in that order ("ts_back", e.g. CLOCK_REALTIME stepped back by NTP) makes the
+series unusable, since neither sorting nor interpolating it gives the true window delta.
 
 Whole-network wire bytes = sum over the 8 switch ports of the tx_bytes delta: every frame
 crossing a host-to-host hop leaves the switch through exactly one port. Bytes are what
@@ -25,8 +28,8 @@ frames hosts put into the switches; rx - tx is what the switches or the HTB clas
 not pass on (drops, frames into a port that is down). Link i joins h_i and h_{i+1}
 through s_i: s_i-eth2 tx goes towards h_{i+1} ("right"), s_i-eth1 tx towards h_i ("left").
 
-A run counts for the wire columns of a stage only when every one of the 8 ports is present
-and covered (wire_ok); a reset inside the window, a sample gap above MAX_GAP_S and
+A run counts for the wire columns of a stage only when every one of the 8 ports is present,
+covered and without ts_back (wire_ok); a reset inside the window, a sample gap above MAX_GAP_S and
 malformed lines are flagged but do not exclude the run. Per stage, every per-h0 number is a
 ratio of sums over the same runs: valid (query_ana), with app window evidence (traffic31)
 and wire_ok. The app columns (ctrl_sent = ev30's numerator, total_all) come from
@@ -107,20 +110,20 @@ def parse_wire(path: str) -> tuple[dict[tuple, list], int]:
 
 
 def unwrap(points: list, cols: tuple[str, ...]) -> tuple[list[float], dict[str, list[float]], list[float]]:
-    """Sorted times, each column's cumulative counter and the times of resets for one series.
+    """Times, each column's cumulative counter and the times of resets for one series.
 
-    A sample starts a new segment when its segment key differs from the previous one or any
+    Samples stay in file order; the caller rejects a series whose times go backwards. A
+    sample starts a new segment when its segment key differs from the previous one or any
     column went down. The new segment's counters are taken to have been 0 at the previous
     sample, so each cumulative series stays continuous and the first new sample's counts are
     spread over the interval since that previous sample.
     """
-    pts = sorted(points, key=lambda p: p[0])
     times: list[float] = []
     cum: dict[str, list[float]] = {c: [] for c in cols}
     resets: list[float] = []
     offset = dict.fromkeys(cols, 0)
     prev = None
-    for ts, key, vals in pts:
+    for ts, key, vals in points:
         if prev is not None and (key != prev[0] or any(vals[c] < prev[1][c] for c in cols)):
             for c in cols:
                 offset[c] += prev[1][c]
@@ -142,12 +145,14 @@ def interp(times: list[float], cum: list[float], t: float) -> float:
 
 
 def series_window(points: list, cols: tuple[str, ...], ws: float, we: float) -> dict:
-    """Window deltas of one series' columns, or covered=False when the samples miss an edge."""
+    """Window deltas of one series' columns; none when the samples miss an edge or ts goes backwards."""
     times, cum, resets = unwrap(points, cols)
+    n_ts_back = sum(1 for a, b in zip(times, times[1:]) if b < a)
     covered = bool(times) and times[0] <= ws and times[-1] >= we
     gaps = [b - a for a, b in zip(times, times[1:]) if b > ws and a < we]
-    out = {"covered": covered, "max_gap_s": max(gaps, default=0.0), "n_resets": sum(1 for r in resets if ws < r <= we)}
-    if covered:
+    out = {"covered": covered, "max_gap_s": max(gaps, default=0.0), "n_resets": sum(1 for r in resets if ws < r <= we),
+           "n_ts_back": n_ts_back}
+    if covered and not n_ts_back:
         for col in cols:
             out[col] = interp(times, cum[col], we) - interp(times, cum[col], ws)
     return out
@@ -164,17 +169,19 @@ def wire_window(series: dict[tuple, list], bad_lines: int, ws: float, we: float)
     missing = [p for p, w in per_port.items() if w is None]
     uncovered = [p for p, w in per_port.items() if w is not None and not w["covered"]]
     gappy = [p for p, w in per_port.items() if w is not None and w["max_gap_s"] > MAX_GAP_S]
+    ts_back = [p for p, w in per_port.items() if w is not None and w["n_ts_back"]]
     reset = [p for p, w in per_port.items() if w is not None and w["covered"] and w["n_resets"]]
-    for name, ports in (("missing", missing), ("uncovered", uncovered), (f"gap>{MAX_GAP_S:g}s", gappy), ("reset", reset)):
+    for name, ports in (("missing", missing), ("uncovered", uncovered), ("ts_back", ts_back),
+                        (f"gap>{MAX_GAP_S:g}s", gappy), ("reset", reset)):  # fmt: skip
         if ports:
             flags.append(f"{name}:{'+'.join(ports)}")
     if bad_lines:
         flags.append(f"bad_lines:{bad_lines}")
-    row["wire_ok"] = not missing and not uncovered
+    row["wire_ok"] = not missing and not uncovered and not ts_back
     row["n_ports"] = len(PORTS) - len(missing)
     row["max_gap_s"] = max((w["max_gap_s"] for w in per_port.values() if w), default=None)
     tc = {k: series_window(v, TC_COLS, ws, we) for k, v in series.items() if k[0] == "tc"}
-    tc_bad = [f"{k[1]}/{k[2]}" for k, w in tc.items() if not w["covered"]]
+    tc_bad = [f"{k[1]}/{k[2]}" for k, w in tc.items() if not w["covered"] or w["n_ts_back"]]
     tc_reset = [f"{k[1]}/{k[2]}" for k, w in tc.items() if w["covered"] and w["n_resets"]]
     if tc_bad:
         flags.append(f"tc_uncovered:{'+'.join(tc_bad)}")
@@ -382,6 +389,16 @@ def selftest(real_tsv: str | None) -> int:
     # A counter that goes down without an ifindex change is a reset too.
     t, c, r = unwrap([(0.0, None, {"x": 50, "y": 5}), (1.0, None, {"x": 80, "y": 5}), (2.0, None, {"x": 10, "y": 6})], ("x", "y"))
     assert c == {"x": [50, 80, 90], "y": [5, 5, 11]} and r == [2.0], (c, r)
+
+    # CLOCK_REALTIME stepped back 1 s at t = 50 s: file order kept, the series rejected, not
+    # read as a reset (sorting by ts used to add the whole counter at the step: 17100 vs 12000).
+    stepped = [(0.5 * k - (1.0 if k >= 100 else 0.0), "7", {"tx_bytes": 50 * k}) for k in range(300)]
+    w = series_window(stepped, ("tx_bytes",), 10.0, 130.0)
+    assert w["n_ts_back"] == 1 and w["n_resets"] == 0 and "tx_bytes" not in w, w
+    back = dict(series)
+    back[("if", "s2-eth2")] = [(ts - (1.0 if ts >= t0 + 50.0 else 0.0), k, v) for ts, k, v in series[("if", "s2-eth2")]]
+    row3 = wire_window(back, 0, ws, we)
+    assert row3["wire_ok"] is False and "ts_back:s2-eth2" in row3["wire_flags"] and "wire_tx_bytes" not in row3, row3
 
     # A port that vanishes before the window ends, and one never seen.
     cut = {k: [p for p in v if p[0] < t0 + 120.0] if k == ("if", "s3-eth2") else v for k, v in series.items()}
