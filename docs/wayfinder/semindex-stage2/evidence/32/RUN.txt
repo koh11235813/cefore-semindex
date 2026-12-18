@@ -1,0 +1,60 @@
+How the runs of evidence/32 are run (skeleton written before any run; fill in the blanks after each step).
+
+Run checkout: a dedicated detached worktree, clean, at the commit that holds this file, e.g.
+  git -C /home/lab_shared/cefore-semindex worktree add --detach /home/lab_shared/wt/semindex-ev32run <commit>
+main32.sh refuses to start unless $W's src equals 0dc60a403404bcce479c88f1091ccb7ad0f33036 and
+$W has no uncommitted change. Invoke main32.sh from $W itself: wire_watch.sh is taken from the
+directory main32.sh lives in. ReCefore stays at a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c.
+Cefore on mininet-debian: 0.12.1.
+
+Before launch: no Mininet / cefnetd / csmgrd / other sweep process running (main32.sh also refuses).
+Check the commands first: bash main32.sh --print smoke | --print preview | --print 181 (40 commands).
+
+1. Smoke (dev seeds 71-72, u10/e10/g10 x 1.5 s x 100 kbps, 6 runs, store /home/lab_shared/ev32-smoke):
+  W=/home/lab_shared/wt/semindex-ev32run
+  sudo env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/32/main32.sh smoke
+  Check: 6 runs valid with flags []; 6 wire files under /home/lab_shared/ev32-smoke/_wire/ with "if"
+  lines for the 8 ports over t0+10 s .. t0+130 s and "tc" lines; meta.json of the e10/g10 runs holds
+  disconnect_down; link_down/link_up of outages under 0.1 s ran in the scheduled order (actual times);
+  then
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$W/src /home/lab_shared/cefore-semindex/.venv/bin/python3 -B \
+    $W/docs/wayfinder/semindex-stage2/evidence/32/wire32.py --store /home/lab_shared/ev32-smoke \
+    --p 0.2 --seeds 71-72 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev32-smoke-ana
+  reports 6 runs with full wire coverage.
+  Result: (date, outcome)
+
+2. Preview (dev seeds 71-73, u10/e10/g10 x 4 periods x 10 kbps, 36 runs, store /home/lab_shared/ev32-preview):
+  sudo setsid nohup env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/32/main32.sh preview \
+    >> /home/lab_shared/ev32-preview.log 2>&1 &
+  Decision recorded in spec.md before step 3 (keep 10 kbps / replace it / add a 5 s period): (fill in)
+  Result: (date, outcome)
+
+3. Production, from /home/lab_shared, under setsid nohup, one stage at a time:
+  sudo setsid nohup env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/32/main32.sh sweep 1 \
+    >> /home/lab_shared/ev32-runs-sweep.log 2>&1 &
+  (then sweep 2, sweep 3; the log sits next to the store because main32.sh creates the store itself)
+  Order: within each stage seeds 181 to 200 outer; within a seed family, then bandwidth
+  (0.01, 0.03, 0.1), then period (1.0, 1.5, 2.0, 3.0). Stage 1 u10 e10 (24 per seed), stage 2 g10
+  (12 per seed), stage 3 e20 at 0.1 only (4 per seed).
+
+Run checkout used: (path, commit, clean?)
+Checkout and commits (verbatim from the sweep log): (the "== commit ..." and "== main32 ... finished" lines)
+
+Outcome (to be counted from the sweep log and every meta.json), per stage:
+  - Total runs / DONE / valid with flags=[] / "== exit 0 :" lines / "== skip (DONE)" lines:
+  - Invalid / broken runs and where they were moved:
+  - Wire files; runs without full wire coverage; runs with wire flags; largest sample gap:
+
+Stores:
+  - Runs: /home/lab_shared/ev32-runs/<stage>/p0.2/<seed>/
+  - Wire counters: /home/lab_shared/ev32-runs/_wire/<stage>_seed<seed>.tsv
+
+Scoring:
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$W/src /home/lab_shared/cefore-semindex/.venv/bin/python3 -B \
+    $W/docs/wayfinder/semindex-stage2/evidence/32/wire32.py --store /home/lab_shared/ev32-runs \
+    --p 0.2 --seeds 181-200 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev32-ana/wire
+  -> (summary line)
+
+Pre-declared knee test P1-P4, then the descriptive pairs (from this directory):
+  /home/lab_shared/cefore-semindex/.venv/bin/python3 -B paired32.py results/wire_by_run.csv > results/paired32.out
+  -> (P1-P4 lines and the verdict line)
