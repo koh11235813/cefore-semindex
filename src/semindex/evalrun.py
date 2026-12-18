@@ -25,7 +25,7 @@ Run as:
         [--poll-rule '{"i_min_s": 3.695, "factor": 2, "i_max_s": 10.043, "jitter_frac": 0.1, "on_timeout": "reset"}'] \
         [--choice-redecide] \
         [--poll-decider '{"path": "/abs/d.py", "sha256": "...", "factory": "build", "args": {}}'] \
-        [--disconnect-duration-s 8 12]
+        [--disconnect-duration-s 8 12 | --disconnect-down exponential --disconnect-mean-s 10]
 
 `--k`, `--interval-choices`, `--choice-jitter`, `--max-in-flight`,
 `--store-synchronous` (stage-2 map "生成器と集計"), `--poll-policy`
@@ -45,6 +45,10 @@ never these settings, so that label is the one thing keeping two settings apart.
 switches the disconnect schedule from the 5 s slot model to down periods
 uniform on [LO, HI] s with exponential up periods, p the down-time fraction;
 it is recorded the same way, and needs its own `--stage` label by the same rule.
+`--disconnect-down {exponential,lognormal}` with `--disconnect-mean-s M` (and
+`--disconnect-lognormal-sigma S` for the lognormal; 2026-12-19, evidence/32) draws the
+down periods from that family instead of the range, with which it cannot be combined;
+it is recorded in meta.json as `disconnect_down`, and needs its own `--stage` label too.
 """
 
 from __future__ import annotations
@@ -604,6 +608,7 @@ def _build_meta(
     state_poll_decider: dict | None = None,
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None,
+    disconnect_down: dict | None = None,
     bw_mbps: float | None = None,
     sync_mode: str | None = None,
     body_bytes: int | None = None,
@@ -630,8 +635,8 @@ def _build_meta(
     rule, not write-only-when-on like the redecide knob) and
     `workload` (the
     record-creation shape, "w0" when the sweep did not ask for another) and
-    `disconnect_duration_s` (None = the 5 s slot model) and `bw_mbps` (written only
-    when given, see below) and `sync_mode` (written only when "full", see below) and
+    `disconnect_duration_s` (None = the 5 s slot model) and `disconnect_down` and
+    `bw_mbps` (both written only when given, see below) and `sync_mode` (written only when "full", see below) and
     `body_bytes`, `query_filter` and `query_host` (written only when given, the host
     resolved to its default) are the
     generator settings this run was made with, so the aggregate can tell runs apart by them (runs.csv)
@@ -700,6 +705,11 @@ def _build_meta(
     # already says "no limit" and meta.json keeps the keys it had.
     if bw_mbps is not None:
         meta["bw_mbps"] = bw_mbps
+    # 2026-12-19: written only when given, by the same reasoning: every run made
+    # before the key existed drew its down periods from the range or the slots,
+    # which `disconnect_duration_s` already tells apart.
+    if disconnect_down is not None:
+        meta["disconnect_down"] = disconnect_down
     # 2026-12-08: written only for "full", by the same reasoning: every run made
     # before the key existed synchronized by diff, so an absent key already says so.
     if sync_mode == "full":
@@ -751,6 +761,7 @@ def run_one(
     state_poll_decider: dict | None = None,
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
+    disconnect_down: dict | None = None,
     bw_mbps: float | None = None,
     sync_mode: str | None = None,
     body_bytes: int | None = None,
@@ -805,6 +816,7 @@ def run_one(
             state_poll_decider=state_poll_decider,
             workload=workload,
             disconnect_duration_s=disconnect_duration_s,
+            disconnect_down=disconnect_down,
             bw_mbps=bw_mbps,
             sync_mode=sync_mode,
             body_bytes=body_bytes,
@@ -891,6 +903,7 @@ def run_one(
             state_poll_decider=state_poll_decider,
             workload=workload,
             disconnect_duration_s=disconnect_duration_s,
+            disconnect_down=disconnect_down,
             bw_mbps=bw_mbps,
             sync_mode=sync_mode,
             body_bytes=body_bytes,
@@ -982,6 +995,7 @@ def run_all(
     state_poll_decider: dict | None = None,
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
+    disconnect_down: dict | None = None,
     bw_mbps: float | None = None,
     sync_mode: str | None = None,
     body_bytes: int | None = None,
@@ -1042,6 +1056,7 @@ def run_all(
     # it brings, checked against every p of the grid before any run.
     for p in ps:
         evalgen.validate_disconnect_duration(p, disconnect_duration_s)
+        evalgen.validate_disconnect_down(p, disconnect_down, disconnect_duration_s)
     if not allow_dirty:
         dirty = _git_dirty(_SEMINDEX_REPO_ROOT, capture_subprocess)
         if dirty is not False:
@@ -1097,6 +1112,7 @@ def run_all(
                 state_poll_decider=state_poll_decider,
                 workload=workload,
                 disconnect_duration_s=disconnect_duration_s,
+                disconnect_down=disconnect_down,
                 bw_mbps=bw_mbps,
                 sync_mode=sync_mode,
                 body_bytes=body_bytes,
@@ -1121,7 +1137,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         nargs="+",
         required=True,
         help="one or more disconnect probabilities: per 5 s slot for the slot model, "
-        "the down-time fraction (< 1) with --disconnect-duration-s",
+        "the down-time fraction (< 1) with --disconnect-duration-s or --disconnect-down",
     )
     parser.add_argument("--seeds", required=True, help='seed range/list, e.g. "1-100" or "1,3,5-8"')
     parser.add_argument("--store", required=True, help="directory runs are stored under")
@@ -1211,6 +1227,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="down periods uniform on [LO, HI] s with exponential up periods (p = down-time fraction); "
         "omit for the 5 s slot model",
     )
+    evalgen.add_disconnect_down_args(parser)
     parser.add_argument(
         "--bw-mbps",
         type=float,
@@ -1257,6 +1274,9 @@ def main(argv: list[str] | None = None) -> int:
             state_poll_decider=evalgen.parse_poll_decider_arg(args.poll_decider),
             workload=args.workload,
             disconnect_duration_s=evalgen.parse_disconnect_duration_arg(args.disconnect_duration_s),
+            disconnect_down=evalgen.parse_disconnect_down_args(
+                args.disconnect_down, args.disconnect_mean_s, args.disconnect_lognormal_sigma
+            ),
             bw_mbps=args.bw_mbps,
             sync_mode=args.sync_mode,
             body_bytes=args.body_bytes,

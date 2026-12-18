@@ -2549,3 +2549,108 @@ def test_copy_run_outputs_keeps_the_publishers_body_puts_and_nothing_else_new(tm
         "debug/node_dirs/h1/semindex/events.jsonl",
     ]
     assert (store_run_dir / "debug/node_dirs/h0/semindex/body_puts.jsonl").read_text() == '{"event": "body_put"}\n'
+
+
+# -- down-length families (--disconnect-down, evidence/32, 2026-12-19) --
+
+
+def test_build_meta_records_disconnect_down_only_when_given():
+    """The family spec is in meta.json as given when set and absent otherwise, so a run
+    without it keeps the keys every earlier run's meta.json has."""
+
+    def meta(**kwargs):
+        return evalrun._build_meta(
+            p=0.2,
+            seed=1,
+            stage="s7",
+            k=1,
+            state_poll_interval_choices_s=None,
+            state_poll_choice_jitter_frac=None,
+            max_in_flight_per_neighbor=None,
+            store_synchronous=None,
+            state_poll_policy=None,
+            disconnect_duration_s=None,
+            recefore="/nonexistent/recefore",
+            recefore_rc=0,
+            start_s=0.0,
+            end_s=1.0,
+            verdict={"valid": True, "flags": [], "metrics": {}},
+            capture_subprocess=_fake_capture_subprocess,
+            **kwargs,
+        )
+
+    down = {"family": "lognormal", "mean_s": 10.0, "sigma": 1.5}
+    assert meta(disconnect_down=down)["disconnect_down"] == down
+    assert "disconnect_down" not in meta()
+
+
+def test_main_passes_disconnect_down_to_run_all_and_none_when_not_given(tmp_path: Path, monkeypatch):
+    """The three flags reach run_all as the spec dict; without them, None."""
+    seen: dict = {}
+    monkeypatch.setattr(evalrun, "run_all", lambda *a, **kw: seen.update(kw) or [])
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    base = ["--stage", "s7", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+            str(tmp_path / "recefore"), "--staging", str(staging_parent)]
+    flags = ["--disconnect-down", "lognormal", "--disconnect-mean-s", "10", "--disconnect-lognormal-sigma", "1.5"]
+    assert evalrun.main(base + flags) == 0
+    assert seen["disconnect_down"] == {"family": "lognormal", "mean_s": 10.0, "sigma": 1.5}
+    assert seen["disconnect_duration_s"] is None
+    seen.clear()
+    assert evalrun.main(base) == 0
+    assert seen["disconnect_down"] is None
+
+
+@pytest.mark.parametrize(
+    ("ps", "extra", "message"),
+    [
+        (["0.2", "1"], ["--disconnect-down", "exponential", "--disconnect-mean-s", "10"],
+         "p must be < 1 with disconnect_down (the down-time fraction), got 1.0"),
+        (["0.2"], ["--disconnect-down", "exponential", "--disconnect-mean-s", "10", "--disconnect-duration-s", "8", "12"],
+         "disconnect_down cannot be combined with disconnect_duration_s"),
+        (["0.2"], ["--disconnect-down", "exponential", "--disconnect-mean-s", "0"],
+         "disconnect_down mean_s must be a finite number > 0, got 0.0"),
+        (["0.2"], ["--disconnect-lognormal-sigma", "1.5"],
+         "--disconnect-mean-s and --disconnect-lognormal-sigma need --disconnect-down"),
+    ],
+)  # fmt: skip
+def test_main_refuses_bad_family_flags_before_any_run(tmp_path: Path, monkeypatch, capsys, ps, extra, message):
+    """A bad family spec, one combined with the range, or p >= 1 anywhere in the grid is
+    refused once, up front (exit 2), with the exact diagnostic, and no run is attempted."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    calls: list = []
+    monkeypatch.setattr(evalrun, "run_one", lambda *a, **kw: calls.append(a))
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    rc = evalrun.main(
+        ["--stage", "s6", "--p", *ps, "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+         str(tmp_path / "recefore"), "--staging", str(staging_parent), *extra]
+    )
+    assert rc == 2
+    assert calls == []
+    assert capsys.readouterr().err == f"semindex.evalrun: {message}\n"
+
+
+def test_run_all_passes_disconnect_down_to_every_run_one(tmp_path: Path, monkeypatch):
+    """Every run of the sweep gets the same family spec."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    seen: list = []
+
+    def fake_run_one(p, seed, *args, **kwargs):
+        seen.append(kwargs["disconnect_down"])
+        return evalrun.RunOutcome(p=p, seed=seed, status="skipped")
+
+    monkeypatch.setattr(evalrun, "run_one", fake_run_one)
+    down = {"family": "exponential", "mean_s": 20.0}
+    evalrun.run_all(
+        [0.2],
+        [1, 2],
+        "s7",
+        str(tmp_path / "store"),
+        str(tmp_path / "recefore"),
+        str(tmp_path / "staging"),
+        capture_subprocess=_fake_capture_subprocess,
+        out=io.StringIO(),
+        disconnect_down=down,
+    )
+    assert seen == [down, down]

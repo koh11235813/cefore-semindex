@@ -2158,3 +2158,353 @@ def test_a_body_and_query_recefore_config_passes_recefore_config_validator():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]"
+
+
+# -- other down-length families (disconnect_down, evidence/32, 2026-12-19) --
+
+_EXP10 = {"family": "exponential", "mean_s": 10.0}
+_EXP20 = {"family": "exponential", "mean_s": 20.0}
+_LOGN10 = {"family": "lognormal", "mean_s": 10.0, "sigma": 1.5}
+_LOGN10_MU = math.log(10.0) - 1.5**2 / 2
+
+
+def _frozen_uniform_outage_events(rng, p: float, lo: float, hi: float, nodes: list[int]) -> list[dict]:
+    """`_outage_link_events` as committed on 2026-11-11 (evidence/29 to /31 ran on it), copied
+    verbatim so a change to the uniform path cannot pass by changing its reference too."""
+    mean_up_s = (lo + hi) / 2 * (1 - p) / p
+    u_state, u_length, u_fraction, u_up = rng.random(), rng.random(), rng.random(), rng.random()
+    downs: list[tuple[float, float]] = []
+    t = evalgen.WINDOW_START_S
+    if u_state < p:
+        residual_s = u_fraction * math.sqrt(lo * lo + u_length * (hi * hi - lo * lo))
+        downs.append((t, t + residual_s))
+        t += residual_s
+    t += -mean_up_s * math.log(1 - u_up)
+    while t < evalgen.WINDOW_END_S:
+        down_s = lo + rng.random() * (hi - lo)
+        up_s = -mean_up_s * math.log(1 - rng.random())
+        downs.append((t, t + down_s))
+        t += down_s + up_s
+    merged: list[list[float]] = []
+    for start, end in downs:
+        start_r, end_r = round(start, 3), round(end, 3)
+        if end_r <= start_r:
+            continue
+        if merged and start_r <= merged[-1][1]:
+            merged[-1][1] = end_r
+            continue
+        merged.append([start_r, end_r])
+    events: list[dict] = []
+    for start_r, end_r in merged:
+        if start_r >= evalgen.WINDOW_END_S:
+            break
+        events.append({"at": start_r, "type": "link_down", "nodes": list(nodes)})
+        if end_r < evalgen.WINDOW_END_S:
+            events.append({"at": end_r, "type": "link_up", "nodes": list(nodes)})
+    return events
+
+
+def _family_events(seed: int, p: float, nodes: list[int], down: dict) -> list[dict]:
+    """One link's events under `down`'s family, from the run's own per-link outage stream."""
+    a, b = nodes
+    return evalgen._outage_family_link_events(evalgen._rng_for(seed, f"outage:{a}:{b}"), p, down, nodes)
+
+
+@pytest.mark.parametrize("p", [0.2, 0.4])
+def test_the_uniform_range_still_generates_the_events_of_the_2026_11_11_code(p: float):
+    """With the range, every link's events over 500 seeds equal the frozen 2026-11-11 function's,
+    and the run's events are those links' events: adding the families moved no uniform run."""
+    for seed in range(500):
+        events = evalgen.build_experiment(p, seed, "s6", "/out", disconnect_duration_s=_DURATION)["events"]
+        expected = []
+        for a, b in evalgen.LINKS:
+            expected += _frozen_uniform_outage_events(evalgen._rng_for(seed, f"outage:{a}:{b}"), p, *_DURATION, [a, b])
+        expected.sort(key=lambda e: (e["at"], e["nodes"][0], e["nodes"][1], e["type"]))
+        assert events == expected
+
+
+def test_the_evidence_31_cells_still_draw_the_same_events_byte_for_byte():
+    """The events of evidence/31's 100 kbps cell for seeds 161-200, hashed from the code before
+    the families existed (digest taken 2026-12-19 on 1b97edf)."""
+    digest = hashlib.sha256()
+    for seed in range(161, 201):
+        raw = evalgen.build_experiment(
+            0.2, seed, "s31b1p5_bw0p1", "/out", k=4, workload="wv", disconnect_duration_s=(8.0, 12.0),
+            bw_mbps=0.1, body_bytes=512, query_filter={"zone": "zone1"},
+        )  # fmt: skip
+        digest.update(json.dumps(raw["events"], sort_keys=True).encode())
+    assert digest.hexdigest() == "fd16aeb13874cc85e88c63a05d8da94bf10cc34f72767cd44b33368abb905dfc"
+
+
+@pytest.mark.parametrize("down", [_EXP10, _LOGN10])
+def test_a_family_changes_only_the_events_and_writes_no_key(down: dict):
+    """A family swaps the range's events for its own and touches nothing else, and the
+    description still parses."""
+    uniform = evalgen.build_experiment(0.2, 7, "s6", "/out", disconnect_duration_s=_DURATION)
+    family = evalgen.build_experiment(0.2, 7, "s6", "/out", disconnect_down=down)
+    assert family["events"] != uniform["events"]
+    assert {key: v for key, v in family.items() if key != "events"} == {
+        key: v for key, v in uniform.items() if key != "events"
+    }
+    parse_experiment(family)
+
+
+@pytest.mark.parametrize("down", [_EXP10, _LOGN10])
+def test_a_family_with_p_zero_has_no_events(down: dict):
+    """p = 0 means no down time, whatever the family."""
+    assert evalgen.build_experiment(0.0, 7, "s6", "/out", disconnect_down=down)["events"] == []
+
+
+def test_a_family_draws_each_link_from_the_outage_stream():
+    """Each link's events in the run equal `_outage_family_link_events` on "outage:{a}:{b}"."""
+    events = evalgen.build_experiment(0.2, 7, "s6", "/out", disconnect_down=_LOGN10)["events"]
+    for a, b in evalgen.LINKS:
+        assert [e for e in events if e["nodes"] == [a, b]] == _family_events(7, 0.2, [a, b], _LOGN10)
+
+
+def test_the_family_inverse_cdfs_increase_in_u_and_hit_their_quantiles():
+    """Both inverse CDFs increase in u (one uniform is one quantile in every family), the
+    exponential's median is mean * ln 2 and the lognormal's exp(mu), and u = 0 (which
+    rng.random() can return) gives a finite, non-negative length."""
+    grid = [i / 1000 for i in range(1000)]
+    for down in (_EXP10, _LOGN10):
+        lengths = [evalgen._family_down_s(down, u) for u in grid]
+        assert all(x < y for x, y in zip(lengths[1:], lengths[2:]))
+        assert 0 <= lengths[0] < lengths[1]
+    assert evalgen._family_down_s(_EXP10, 0.5) == pytest.approx(10 * math.log(2), rel=1e-12)
+    assert evalgen._family_down_s(_LOGN10, 0.5) == pytest.approx(math.exp(_LOGN10_MU), rel=1e-12)
+
+
+# 200 000 draws per family. Exponential mean 10: the sample mean's SE is 10/sqrt(2e5) =
+# 0.022, so 0.1 is ~4.5 SE. Lognormal: log L is normal(mu, 1.5), so its mean's SE is
+# 1.5/sqrt(2e5) = 0.0034 (0.015 is ~4.5 SE) and its SD is within 0.01 (~4.5 SE of
+# 1.5/sqrt(4e5) = 0.0024). The lognormal's own mean converges slowly (CV 2.87, SE 0.064,
+# and a skewed sampling distribution), so it gets a looser 0.5 (~8 SE).
+FAMILY_DRAWS = 200_000
+
+
+def test_the_families_have_their_means_and_shape():
+    """Down lengths drawn through each inverse CDF have mean 10; the lognormal's logs have
+    mean mu = ln 10 - sigma^2 / 2 and SD sigma."""
+    rng = random.Random(20261219)
+    exp_draws = [evalgen._family_down_s(_EXP10, rng.random()) for _ in range(FAMILY_DRAWS)]
+    assert abs(sum(exp_draws) / FAMILY_DRAWS - 10.0) < 0.1
+    logn_draws = [evalgen._family_down_s(_LOGN10, rng.random()) for _ in range(FAMILY_DRAWS)]
+    logs = [math.log(x) for x in logn_draws]
+    log_mean = sum(logs) / FAMILY_DRAWS
+    log_sd = math.sqrt(sum((x - log_mean) ** 2 for x in logs) / (FAMILY_DRAWS - 1))
+    assert abs(log_mean - _LOGN10_MU) < 0.015
+    assert abs(log_sd - 1.5) < 0.01
+    assert abs(sum(logn_draws) / FAMILY_DRAWS - 10.0) < 0.5
+
+
+def _phi(x: float) -> float:
+    """The standard normal CDF."""
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def _equilibrium_survival(down: dict, x: float) -> float:
+    """P(residual > x) of an outage an observer lands in, from the equilibrium density
+    (1 - F(y)) / mean integrated in closed form (not from the length-biased construction
+    the generator uses)."""
+    if down["family"] == "exponential":
+        return math.exp(-x / down["mean_s"])
+    mu, sigma = _LOGN10_MU, down["sigma"]
+    return _phi((mu + sigma**2 - math.log(x)) / sigma) - x / down["mean_s"] * _phi((mu - math.log(x)) / sigma)
+
+
+def test_the_equilibrium_survival_reference_matches_the_plans_numbers():
+    """The reference itself: P(R > 20 s) is e^-2 for the exponential and 0.388 for the
+    lognormal (evidence/32 plan, section 5)."""
+    assert _equilibrium_survival(_EXP10, 20.0) == pytest.approx(math.exp(-2))
+    assert round(_equilibrium_survival(_LOGN10, 20.0), 3) == 0.388
+
+
+# 100 000 residual draws: a survival share's SE is at most sqrt(0.25/1e5) = 0.0016, so
+# 0.008 is ~5 SE. The residual of the always-up start's mistake (a fresh outage instead of
+# its rest) is far off at these x: for the lognormal, a fresh outage exceeds 20 s with
+# probability 0.11 against 0.39 for the rest of one.
+RESIDUAL_DRAWS = 100_000
+
+
+@pytest.mark.parametrize("down", [_EXP10, _LOGN10])
+@pytest.mark.parametrize("x", [1.0, 5.0, 20.0, 60.0])
+def test_the_start_residual_follows_the_equilibrium_distribution(down: dict, x: float):
+    """The stationary start's residual, drawn from two uniforms, exceeds x as often as the
+    closed-form equilibrium survival says."""
+    rng = random.Random(20261219)
+    exceed = sum(
+        evalgen._family_residual_s(down, rng.random(), rng.random()) > x for _ in range(RESIDUAL_DRAWS)
+    )
+    assert abs(exceed / RESIDUAL_DRAWS - _equilibrium_survival(down, x)) < 0.008
+
+
+# 2026-12-19: per-window down fraction over OUTAGE_SEEDS * 4 = 20 000 (seed, link) windows
+# at p 0.2, measured SD per window: exponential 10 s 0.141, exponential 20 s 0.191,
+# lognormal 0.212 -> SE of the mean 0.0010, 0.0014, 0.0015. Tolerances are ~4 SE. An
+# always-up start would fall short by about p(1-p) E[min(R, 120)] / 120: 0.013 for the
+# exponential 10 s, more for the others, so these tolerances tell the two starts apart.
+_FAMILY_FRACTION_TOLERANCE = [(_EXP10, 0.004), (_EXP20, 0.0055), (_LOGN10, 0.006)]
+
+
+@pytest.mark.parametrize(("down", "tolerance"), _FAMILY_FRACTION_TOLERANCE)
+def test_a_familys_mean_down_fraction_over_many_windows_approaches_p(down: dict, tolerance: float):
+    """The family's mean down fraction over the 120 s window is p = 0.2, open outages
+    counted to WINDOW_END_S."""
+    total_down_s = 0.0
+    windows = 0
+    for seed in range(OUTAGE_SEEDS):
+        for a, b in evalgen.LINKS:
+            total_down_s += _down_time_s(_family_events(seed, 0.2, [a, b], down))
+            windows += 1
+    assert abs(total_down_s / (windows * evalgen.DISCONNECT_WINDOW_S) - 0.2) < tolerance
+
+
+@pytest.mark.parametrize("down", [_EXP10, _LOGN10])
+def test_a_family_starts_down_in_the_same_windows_as_the_range(down: dict):
+    """The start state is the same uniform compared with p in every family, so over 20 000
+    windows the windows starting with a link_down at WINDOW_START_S are those of the range
+    (but for a residual that rounds to 0 ms, which emits nothing), and their share is p
+    within 0.015 (~4 SE)."""
+    starting_down = mismatched = windows = 0
+    for seed in range(OUTAGE_SEEDS):
+        for a, b in evalgen.LINKS:
+            family = _family_events(seed, 0.2, [a, b], down)
+            uniform = _outage_events(seed, 0.2, [a, b])
+            family_down = bool(family) and family[0]["at"] == evalgen.WINDOW_START_S
+            uniform_down = bool(uniform) and uniform[0]["at"] == evalgen.WINDOW_START_S
+            starting_down += family_down
+            mismatched += family_down != uniform_down
+            windows += 1
+    assert mismatched <= windows * 0.0005
+    assert abs(starting_down / windows - 0.2) < 0.015
+
+
+class _RecordingRng:
+    """Wraps an rng and keeps every uniform it hands out."""
+
+    def __init__(self, rng):
+        self.rng, self.seen = rng, []
+
+    def random(self) -> float:
+        """The wrapped rng's next uniform, recorded."""
+        self.seen.append(self.rng.random())
+        return self.seen[-1]
+
+
+def test_the_families_read_the_ranges_uniforms_in_the_same_positions():
+    """Common random numbers: for one seed and link the range and both families read one
+    uniform stream, each a prefix of the longest, four start draws then two per cycle."""
+    for seed in range(50):
+        runs = []
+        for draw in (
+            lambda rng: evalgen._outage_link_events(rng, 0.2, *_DURATION, [0, 1]),
+            lambda rng: evalgen._outage_family_link_events(rng, 0.2, _EXP10, [0, 1]),
+            lambda rng: evalgen._outage_family_link_events(rng, 0.2, _LOGN10, [0, 1]),
+        ):
+            rng = _RecordingRng(evalgen._rng_for(seed, "outage:0:1"))
+            draw(rng)
+            runs.append(rng.seen)
+        longest = max(runs, key=len)
+        assert all(seen == longest[: len(seen)] for seen in runs)
+        # >= 4, not 6: a long lognormal start residual can fill the window, leaving no cycle.
+        assert all(len(seen) % 2 == 0 and len(seen) >= 4 for seen in runs)
+    assert len(longest) >= 6
+
+
+def test_a_window_that_starts_up_has_its_first_outage_at_one_time_in_every_family():
+    """The first up period is the same uniform and the same mean, so a window that starts up
+    has its first link_down at the same `at` under the range and both families."""
+    compared = 0
+    for seed in range(200):
+        for a, b in evalgen.LINKS:
+            uniform = _outage_events(seed, 0.2, [a, b])
+            if not uniform or uniform[0]["at"] == evalgen.WINDOW_START_S:
+                continue
+            for down in (_EXP10, _LOGN10):
+                assert _family_events(seed, 0.2, [a, b], down)[0]["at"] == uniform[0]["at"]
+            compared += 1
+    assert compared > 400
+
+
+def test_one_cycle_uniform_becomes_each_familys_quantile():
+    """Scripted draws: start up, a 5 s up period, then one cycle whose down uniform 0.7
+    gives each family's inverse CDF at 0.7 (rounded to ms) as the outage's length."""
+    p = 0.5  # mean up period = mean down, 10 s
+    draws = [0.99, 0.0, 0.0, 1 - math.exp(-5.0 / 10), 0.7, 0.999999]
+    for down in (_EXP10, _LOGN10):
+        events = evalgen._outage_family_link_events(_ScriptedRng(draws), p, down, [0, 1])
+        expected_up = round(15.0 + evalgen._family_down_s(down, 0.7), 3)
+        assert [(e["type"], e["at"]) for e in events] == [("link_down", 15.0), ("link_up", expected_up)]
+
+
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [
+        ("exponential", "disconnect_down must be an object with family one of ['exponential', 'lognormal'], got 'exponential'"),
+        ({"family": "uniform", "mean_s": 10.0},
+         "disconnect_down must be an object with family one of ['exponential', 'lognormal'], "
+         "got {'family': 'uniform', 'mean_s': 10.0}"),
+        ({"mean_s": 10.0}, "disconnect_down must be an object with family one of ['exponential', 'lognormal'], got {'mean_s': 10.0}"),
+        ({"family": "exponential", "mean_s": 10.0, "sigma": 1.5},
+         "disconnect_down for exponential takes exactly ['family', 'mean_s'], "
+         "got {'family': 'exponential', 'mean_s': 10.0, 'sigma': 1.5}"),
+        ({"family": "lognormal", "mean_s": 10.0},
+         "disconnect_down for lognormal takes exactly ['family', 'mean_s', 'sigma'], "
+         "got {'family': 'lognormal', 'mean_s': 10.0}"),
+        ({"family": "exponential"}, "disconnect_down for exponential takes exactly ['family', 'mean_s'], got {'family': 'exponential'}"),
+        ({"family": "exponential", "mean_s": 0.0}, "disconnect_down mean_s must be a finite number > 0, got 0.0"),
+        ({"family": "exponential", "mean_s": -1.0}, "disconnect_down mean_s must be a finite number > 0, got -1.0"),
+        ({"family": "exponential", "mean_s": float("inf")}, "disconnect_down mean_s must be a finite number > 0, got inf"),
+        ({"family": "exponential", "mean_s": float("nan")}, "disconnect_down mean_s must be a finite number > 0, got nan"),
+        ({"family": "exponential", "mean_s": True}, "disconnect_down mean_s must be a finite number > 0, got True"),
+        ({"family": "exponential", "mean_s": "10"}, "disconnect_down mean_s must be a finite number > 0, got '10'"),
+        ({"family": "exponential", "mean_s": None}, "disconnect_down mean_s must be a finite number > 0, got None"),
+        ({"family": "lognormal", "mean_s": 10.0, "sigma": 0.0}, "disconnect_down sigma must be a finite number > 0, got 0.0"),
+        ({"family": "lognormal", "mean_s": 10.0, "sigma": float("nan")},
+         "disconnect_down sigma must be a finite number > 0, got nan"),
+    ],
+)  # fmt: skip
+def test_a_bad_family_spec_is_refused(bad, message: str):
+    """The spec must be one of the two families with exactly its keys, each a finite number > 0;
+    the message names what is wrong."""
+    with pytest.raises(ExperimentError) as excinfo:
+        evalgen.build_experiment(0.2, 7, "s6", "/out", disconnect_down=bad)
+    assert str(excinfo.value) == message
+
+
+def test_a_family_is_refused_with_the_range_or_with_p_one():
+    """The family and the range are two answers to one question, and p is a down-time fraction."""
+    with pytest.raises(ExperimentError) as excinfo:
+        evalgen.build_experiment(0.2, 7, "s6", "/out", disconnect_duration_s=_DURATION, disconnect_down=_EXP10)
+    assert str(excinfo.value) == "disconnect_down cannot be combined with disconnect_duration_s"
+    with pytest.raises(ExperimentError) as excinfo:
+        evalgen.build_experiment(1.0, 7, "s6", "/out", disconnect_down=_EXP10)
+    assert str(excinfo.value) == "p must be < 1 with disconnect_down (the down-time fraction), got 1.0"
+
+
+def test_the_family_flags_parse_into_the_spec():
+    """The three flags become the kwarg's dict, sigma only when given, and None when none is given."""
+    assert evalgen.parse_disconnect_down_args(None, None, None) is None
+    assert evalgen.parse_disconnect_down_args("exponential", 10.0, None) == _EXP10
+    assert evalgen.parse_disconnect_down_args("lognormal", 10.0, 1.5) == _LOGN10
+    assert evalgen.parse_disconnect_down_args("lognormal", None, None) == {"family": "lognormal", "mean_s": None}
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--disconnect-mean-s", "10"], "--disconnect-mean-s and --disconnect-lognormal-sigma need --disconnect-down"),
+        (["--disconnect-down", "lognormal", "--disconnect-mean-s", "10"],
+         "disconnect_down for lognormal takes exactly ['family', 'mean_s', 'sigma'], "
+         "got {'family': 'lognormal', 'mean_s': 10.0}"),
+        (["--disconnect-down", "exponential", "--disconnect-mean-s", "10", "--disconnect-duration-s", "8", "12"],
+         "disconnect_down cannot be combined with disconnect_duration_s"),
+    ],
+)  # fmt: skip
+def test_cli_refuses_bad_family_flags_before_anything_is_written(tmp_path: Path, capsys, extra, message):
+    """Exit 1 with the exact diagnostic and nothing written."""
+    outdir = tmp_path / "run"
+    assert evalgen.main(["--p", "0.2", "--seed", "1", "--stage", "s6", "--out", str(outdir)] + extra) == 1
+    assert capsys.readouterr().err == f"semindex.evalgen: {message}\n"
+    assert not outdir.exists()
