@@ -1,7 +1,9 @@
 """evidence/32: the pre-declared knee test P1-P4, then seed-paired ok differences, from wire32.py's wire_by_run.csv.
 
     python3 paired32.py results/wire_by_run.csv > results/paired32.out
-    python3 paired32.py <preview wire_by_run.csv> --seeds 71-73   (preview: the same printout on dev seeds)
+
+(Not for the preview: it has no 100 kbps cells, so P1-P4 cannot be judged and the script stops.
+The preview is read from wire32.py's wire_by_stage.csv.)
 
 Statistic (paired31.py's): d_ok of cells a and b is the pooled ok rate sum(n_ok)/sum(n_targets)
 over the seeds of a minus that of b; its interval is the 2.5 and 97.5 percentiles of 2000

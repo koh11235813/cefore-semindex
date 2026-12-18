@@ -26,6 +26,11 @@ Check the commands first: bash main32.sh --print smoke | --print preview | --pri
 2. Preview (dev seeds 71-73, u10/e10/g10 x 4 periods x 10 kbps, 36 runs, store /home/lab_shared/ev32-preview):
   sudo setsid nohup env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/32/main32.sh preview \
     >> /home/lab_shared/ev32-preview.log 2>&1 &
+  Scoring (per-cell ok rates for the 10 kbps decision; paired32.py needs the 100 kbps cells and is not used here):
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$W/src /home/lab_shared/cefore-semindex/.venv/bin/python3 -B \
+    $W/docs/wayfinder/semindex-stage2/evidence/32/wire32.py --store /home/lab_shared/ev32-preview \
+    --p 0.2 --seeds 71-73 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev32-preview-ana
+  -> /home/lab_shared/ev32-preview-ana/wire_by_stage.csv (12 cells with runs; the others empty)
   Decision recorded in spec.md before step 3 (keep 10 kbps / replace it / add a 5 s period): (fill in)
   Result: (date, outcome)
 

@@ -2584,6 +2584,42 @@ def test_build_meta_records_disconnect_down_only_when_given():
     assert "disconnect_down" not in meta()
 
 
+def test_run_one_generates_with_and_records_a_down_length_family(tmp_path: Path, monkeypatch):
+    """A family spec reaches the generated run (the stored experiment's events are that
+    family's) and meta.json as given; the fake run's results, built from those events,
+    still validate."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    monkeypatch.delenv("SUDO_GID", raising=False)
+    store = tmp_path / "store"
+    staging_root = tmp_path / "staging"
+    staging_root.mkdir()
+    recefore = tmp_path / "recefore"
+    recefore.mkdir()
+    down = {"family": "lognormal", "mean_s": 10.0, "sigma": 1.5}
+
+    evalrun.run_one(
+        0.4,
+        3,
+        "s6",
+        str(store),
+        str(recefore),
+        str(staging_root),
+        run_subprocess=make_fake_run_subprocess(),
+        capture_subprocess=_fake_capture_subprocess,
+        k=4,
+        state_poll_policy=_SHORTEN,
+        disconnect_down=down,
+    )
+
+    run_dir = store / "s6" / "p0.4" / "3"
+    meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    assert meta["disconnect_down"] == down
+    assert meta["disconnect_duration_s"] is None
+    assert meta["validity"]["valid"] is True
+    experiment = json.loads((run_dir / "s6_p040_seed3.experiment.json").read_text(encoding="utf-8"))
+    assert experiment["events"] == evalgen.build_experiment(0.4, 3, "s6", "/out", disconnect_down=down)["events"]
+
+
 def test_main_passes_disconnect_down_to_run_all_and_none_when_not_given(tmp_path: Path, monkeypatch):
     """The three flags reach run_all as the spec dict; without them, None."""
     seen: dict = {}
