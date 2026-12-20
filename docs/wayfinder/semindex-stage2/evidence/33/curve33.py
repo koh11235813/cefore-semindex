@@ -20,7 +20,8 @@ shorter period gives more ok).
   O3 shorter hurts        the interval lies above 0
   inconclusive            anything else
 GATED, judged only under O1: S_L (0.5-0.9 s), S_H (1.0-1.4 s), D_HL = S_H - S_L, and a hinge fit
-R(p) = c + b * max(0, p - k) with k on 0.50, 0.55, ..., 1.40 by least squares. "Knee located in
+R(p) = c + b * max(0, p - k), b <= 0, with k on 0.50, 0.55, ..., 1.40 by least squares (ties
+go to the shorter k, so 1.35 and 1.40 can never be chosen and the effective upper end is 1.30). "Knee located in
 [k_lo, k_hi]" only if k_lo > 0.5, D_HL's interval lies below 0 and k_hi - k_lo <= 0.3.
 TRAFFIC CROSSING (an estimate with an interval, no pass/fail): the pooled R is made monotone
 non-increasing in p (pool-adjacent-violators); g(p) and c(p) rescale that curve and W(p) to 0 at
@@ -99,8 +100,13 @@ def hinge_k(y: np.ndarray) -> float:
             sse = float(((y - y.mean()) ** 2).sum())
         else:
             b = slope(y, x)
-            c = y.mean() - b * x.mean()
-            sse = float(((y - c - b * x) ** 2).sum())
+            if b > 0:
+                # The hinge is flat then falling: a rising fit is replaced by the constant, the
+                # best fit under b <= 0.
+                sse = float(((y - y.mean()) ** 2).sum())
+            else:
+                c = y.mean() - b * x.mean()
+                sse = float(((y - c - b * x) ** 2).sum())
         if best_sse is None or sse < best_sse - 1e-15:
             best_k, best_sse = float(k), sse
     return best_k
@@ -121,13 +127,15 @@ def monotone_down(y: np.ndarray) -> np.ndarray:
     return np.array([v for v, n in blocks for _ in range(n)])
 
 
-def crossing(r: np.ndarray, w: np.ndarray) -> float | None:
-    """T*: the period maximising rescaled gain minus rescaled wire cost, or None if no gain."""
+def crossing(r: np.ndarray, w: np.ndarray) -> float | str:
+    """T*: the period maximising rescaled gain minus rescaled wire cost, or "no-gain" / "no-cost"."""
     iso = monotone_down(r)
     gain = iso[0] - iso[-1]
     cost = w[0] - w[-1]
-    if gain <= 1e-12 or cost <= 0:
-        return None
+    if gain <= 1e-12:
+        return "no-gain"
+    if cost <= 0:
+        return "no-cost"
     score = (iso - iso[-1]) / gain - (w - w[-1]) / cost
     best = np.flatnonzero(score >= score.max() - 1e-12)
     return float(PERIODS[best[-1]])
@@ -192,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  hinge k = {k0:.2f} [{k_lo:.2f}, {k_hi:.2f}]")
     if not verdict.startswith("O1"):
         print("  knee: not judged (primary is not O1)")
-    elif k_lo > 0.5 and dhi < 0 and k_hi - k_lo <= KNEE_MAX_WIDTH:
+    elif k_lo > 0.5 and dhi < 0 and round(k_hi - k_lo, 6) <= KNEE_MAX_WIDTH:
         print(f"  knee: located in [{k_lo:.2f}, {k_hi:.2f}] s")
     elif k0 <= 0.5:
         print("  knee: none in range (ok falls throughout 0.5-1.4 s)")
@@ -201,18 +209,21 @@ def main(argv: list[str] | None = None) -> int:
 
     t0 = crossing(r0, w0)
     t_b = [crossing(b, wb) for b, wb in zip(bs, wbs)]
-    t_ok = [t for t in t_b if t is not None]
+    t_ok = [t for t in t_b if not isinstance(t, str)]
     print("TRAFFIC CROSSING (estimate; rescaled monotone ok gain vs rescaled wire bytes; read only under O1)")
     if not verdict.startswith("O1"):
         print("  primary is not O1: T* below is printed for the record and is not read")
-    if t0 is None:
-        print("  T* undefined on the full data (no ok gain between 1.4 and 0.5 s after the monotone fit)")
+    if isinstance(t0, str):
+        print(f"  T* undefined on the full data ({t0})")
     else:
         line = f"  T* = {t0:.1f} s"
         if t_ok:
             tl, th = ci(t_ok)
             line += f" [{tl:.1f}, {th:.1f}]"
-        print(line + f"; resamples without a gain: {N_BOOT - len(t_ok)} of {N_BOOT}")
+        print(line)
+    print(f"  resamples without T*: no ok gain {sum(t == 'no-gain' for t in t_b)}, no wire rise"
+          f" {sum(t == 'no-cost' for t in t_b)}, of {N_BOOT}")
+    if t_ok:
         vals, counts = np.unique(np.round(t_ok, 1), return_counts=True)
         print("  T* share over resamples: " + ", ".join(f"{v:.1f} s {c / N_BOOT:.3f}" for v, c in zip(vals, counts)))
     iso = monotone_down(r0)

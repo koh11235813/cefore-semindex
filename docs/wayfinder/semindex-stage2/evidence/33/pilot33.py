@@ -18,18 +18,22 @@ import numpy as np
 SEEDS = list(range(71, 81))
 CELLS = {"t1p0": "s33u10t1p0k100", "r1p0": "s33u10r1p0k100", "t1p1": "s33u10t1p1k100"}
 N_BOOT = 2000
-# ev32 reference, u10 at 100 kbps, seeds 181-200, D20: per-seed SD of the 1.0 - 1.5 s difference.
-EV32_SD_0P5_GAP = 0.118
+# ev32 reference, u10 at 100 kbps, seeds 181-200: per-seed SD of the 1.0 - 1.5 s difference.
+EV32_SD_0P5_GAP = {"D20": 0.118, "D30": 0.129}
 
 
 def main(path: str) -> int:
     """Print the noise of the replicate pair and the 0.1 s pair for D20 and D30."""
     rows = {(r["stage"], int(r["seed"])): r for r in csv.DictReader(open(path, newline=""))}
+    bad = [f"{s}/{sd}" for s in CELLS.values() for sd in SEEDS
+           if (s, sd) not in rows or rows[(s, sd)].get("skip_reason")]
+    if bad:
+        sys.exit(f"pilot33: {len(bad)} pilot runs missing or skipped: {', '.join(bad)}")
     rng = np.random.default_rng(20261221)
     for dl in ("D20", "D30"):
         ok = {k: np.array([float(rows[(s, sd)][f"n_ok_{dl}"]) for sd in SEEDS]) for k, s in CELLS.items()}
         tg = {k: np.array([float(rows[(s, sd)][f"n_targets_{dl}"]) for sd in SEEDS]) for k, s in CELLS.items()}
-        print(f"== {dl} (10 dev seeds; ev32 per-seed SD at a 0.5 s gap, u10 1.0 - 1.5 s: {EV32_SD_0P5_GAP})")
+        print(f"== {dl} (10 dev seeds; ev32 per-seed SD at a 0.5 s gap, u10 1.0 - 1.5 s: {EV32_SD_0P5_GAP[dl]})")
         for label, a, b in (("replicate (gap 0)", "r1p0", "t1p0"), ("0.1 s gap", "t1p1", "t1p0")):
             per_seed = ok[a] / tg[a] - ok[b] / tg[b]
             ties = float(np.mean(ok[a] == ok[b]))

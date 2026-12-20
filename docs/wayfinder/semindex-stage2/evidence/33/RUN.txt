@@ -1,6 +1,8 @@
 evidence/33 run log and commands. W is the clean run checkout; run from /home/lab_shared.
 
 W=/home/lab_shared/wt/semindex-ev33run   (detached at the commit that adds this file, clean)
+  git -C /home/lab_shared/cefore-semindex worktree add --detach /home/lab_shared/wt/semindex-ev33run <commit>
+  main33.sh refuses unless W's src equals 0dc60a4 and the tree is clean. ReCefore stays at a54da93.
 
 0. Dry run (no root):
   bash $W/docs/wayfinder/semindex-stage2/evidence/33/main33.sh --print          -> 800 evalrun commands
@@ -9,6 +11,11 @@ W=/home/lab_shared/wt/semindex-ev33run   (detached at the commit that adds this 
 
 1. Smoke (dev seed 71, u10/e10 x 0.5/1.4 s, 4 runs, store /home/lab_shared/ev33-smoke):
   sudo env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/33/main33.sh smoke >> /home/lab_shared/ev33-smoke.log 2>&1
+  Check: 4 "valid=True flags=0" lines in the log, and
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$W/src /home/lab_shared/cefore-semindex/.venv/bin/python3 -B \
+    $W/docs/wayfinder/semindex-stage2/evidence/33/wire33.py --store /home/lab_shared/ev33-smoke \
+    --p 0.2 --seeds 71 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev33-smoke-ana
+  reports 4 runs, 0 skipped, 0 without full wire coverage (the other 16 stages are empty rows).
   Result: (date, outcome)
 
 2. Pilot (dev seeds 71-80, u10 1.0 / 1.0 replicate / 1.1 s, 30 runs, store /home/lab_shared/ev33-pilot):
