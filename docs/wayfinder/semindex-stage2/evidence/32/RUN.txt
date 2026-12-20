@@ -22,7 +22,8 @@ Check the commands first: bash main32.sh --print smoke | --print preview | --pri
     --p 0.2 --seeds 71-72 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev32-smoke-ana
   reports 6 runs with full wire coverage.
   Result: 2026-12-19 ~04:09 JST, 6/6 DONE, valid=True flags=0, full wire coverage; meta.json records
-  disconnect_down as exponential mean 10 / lognormal mean 10 sigma 1.5, and uniform [8, 12] for u10.
+  disconnect_down as exponential mean 10 / lognormal mean 10 sigma 1.5; u10 has no disconnect_down key and
+  records disconnect_duration_s [8.0, 12.0].
 
 2. Preview (dev seeds 71-73, u10/e10/g10 x 4 periods x 10 kbps, 36 runs, store /home/lab_shared/ev32-preview):
   sudo setsid nohup env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/32/main32.sh preview \
@@ -46,7 +47,7 @@ Check the commands first: bash main32.sh --print smoke | --print preview | --pri
   (12 per seed), stage 3 e20 at 0.1 only (4 per seed).
 
 Run checkout used: /home/lab_shared/wt/semindex-ev32run, detached at 6643bd2, clean (dirty=0).
-Checkout and commits (verbatim from the sweep log, same line for all three stages):
+Checkout and commits (from the sweep log; each stage logs this prefix, followed by "store /home/lab_shared/ev32-runs start <time>" with its own start time):
   == commit 6643bd2fa0336ceae9d4624edd93735c4d58cc0f dirty=0 src-equal-to 0dc60a403404bcce479c88f1091ccb7ad0f33036 recefore a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c dirty=0
   == main32 sweep finished 2026-12-20T03:03:59+09:00   (stage 1, sweep1_exit=0)
   == main32 sweep finished 2026-12-20T13:42:26+09:00   (stage 2, sweep2_exit=0)
