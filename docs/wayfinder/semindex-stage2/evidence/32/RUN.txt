@@ -21,7 +21,8 @@ Check the commands first: bash main32.sh --print smoke | --print preview | --pri
     $W/docs/wayfinder/semindex-stage2/evidence/32/wire32.py --store /home/lab_shared/ev32-smoke \
     --p 0.2 --seeds 71-72 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev32-smoke-ana
   reports 6 runs with full wire coverage.
-  Result: (date, outcome)
+  Result: 2026-12-19 ~04:09 JST, 6/6 DONE, valid=True flags=0, full wire coverage; meta.json records
+  disconnect_down as exponential mean 10 / lognormal mean 10 sigma 1.5, and uniform [8, 12] for u10.
 
 2. Preview (dev seeds 71-73, u10/e10/g10 x 4 periods x 10 kbps, 36 runs, store /home/lab_shared/ev32-preview):
   sudo setsid nohup env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/32/main32.sh preview \
@@ -31,8 +32,10 @@ Check the commands first: bash main32.sh --print smoke | --print preview | --pri
     $W/docs/wayfinder/semindex-stage2/evidence/32/wire32.py --store /home/lab_shared/ev32-preview \
     --p 0.2 --seeds 71-73 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev32-preview-ana
   -> /home/lab_shared/ev32-preview-ana/wire_by_stage.csv (12 cells with runs; the others empty)
-  Decision recorded in spec.md before step 3 (keep 10 kbps / replace it / add a 5 s period): (fill in)
-  Result: (date, outcome)
+  Decision before step 3: keep 10 kbps as is (descriptive only), no 5 s period; nothing changed, so spec.md
+  was not amended.
+  Result: 2026-12-19 05:47 JST, 36/36 valid=True flags=0; ok D20 0.06-0.25 with stale_index 0.58-0.79
+  (links saturated).
 
 3. Production, from /home/lab_shared, under setsid nohup, one stage at a time:
   sudo setsid nohup env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/32/main32.sh sweep 1 \
@@ -42,13 +45,18 @@ Check the commands first: bash main32.sh --print smoke | --print preview | --pri
   (0.01, 0.03, 0.1), then period (1.0, 1.5, 2.0, 3.0). Stage 1 u10 e10 (24 per seed), stage 2 g10
   (12 per seed), stage 3 e20 at 0.1 only (4 per seed).
 
-Run checkout used: (path, commit, clean?)
-Checkout and commits (verbatim from the sweep log): (the "== commit ..." and "== main32 ... finished" lines)
+Run checkout used: /home/lab_shared/wt/semindex-ev32run, detached at 6643bd2, clean (dirty=0).
+Checkout and commits (verbatim from the sweep log, same line for all three stages):
+  == commit 6643bd2fa0336ceae9d4624edd93735c4d58cc0f dirty=0 src-equal-to 0dc60a403404bcce479c88f1091ccb7ad0f33036 recefore a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c dirty=0
+  == main32 sweep finished 2026-12-20T03:03:59+09:00   (stage 1, sweep1_exit=0)
+  == main32 sweep finished 2026-12-20T13:42:26+09:00   (stage 2, sweep2_exit=0)
+  == main32 sweep finished 2026-12-20T17:15:14+09:00   (stage 3, sweep3_exit=0)
+  The chain started 2026-12-19 04:11 JST (preview, then sweep 1-3).
 
 Outcome (to be counted from the sweep log and every meta.json), per stage:
-  - Total runs / DONE / valid with flags=[] / "== exit 0 :" lines / "== skip (DONE)" lines:
-  - Invalid / broken runs and where they were moved:
-  - Wire files; runs without full wire coverage; runs with wire flags; largest sample gap:
+  - Total runs / DONE / valid with flags=[] / "== exit 0 :" lines / "== skip (DONE)" lines: 800 / 800 / 800 / 800 / 0
+  - Invalid / broken runs and where they were moved: none (no _broken-* directory)
+  - Wire files; runs without full wire coverage; runs with wire flags; largest sample gap: 800; 0; 0; 0.95 s (max_gap_s)
 
 Stores:
   - Runs: /home/lab_shared/ev32-runs/<stage>/p0.2/<seed>/
@@ -58,8 +66,16 @@ Scoring:
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$W/src /home/lab_shared/cefore-semindex/.venv/bin/python3 -B \
     $W/docs/wayfinder/semindex-stage2/evidence/32/wire32.py --store /home/lab_shared/ev32-runs \
     --p 0.2 --seeds 181-200 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev32-ana/wire
-  -> (summary line)
+  -> wire31: 800 runs over 40 stages; 0 skipped, 0 without full wire coverage, 0 with wire flags
+  then: cp /home/lab_shared/ev32-ana/wire/*.csv results/
 
 Pre-declared knee test P1-P4, then the descriptive pairs (from this directory):
   /home/lab_shared/cefore-semindex/.venv/bin/python3 -B paired32.py results/wire_by_run.csv > results/paired32.out
-  -> (P1-P4 lines and the verdict line)
+  -> P1 pass, P2 FAIL, P3 FAIL, P4 FAIL; verdict: 1.5 s is not shown to remain the knee (P1-P4 1/4 pass)
+
+Realised outages (reads only *.experiment.json):
+  python3 -B outage32.py --store /home/lab_shared/ev32-runs --out results
+  -> outage32: 800 runs over 40 stages
+
+Figures:
+  MPLCONFIGDIR=<tmp> /home/lab_shared/cefore-semindex/.venv/bin/python3 -B fig32.py results
