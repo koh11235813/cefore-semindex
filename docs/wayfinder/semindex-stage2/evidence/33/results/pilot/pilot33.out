@@ -1,0 +1,6 @@
+== D20 (10 dev seeds; ev32 per-seed SD at a 0.5 s gap, u10 1.0 - 1.5 s: 0.118)
+  replicate (gap 0): per-seed SD 0.065, identical n_ok 0.50, 95 % half-width 0.034
+  0.1 s gap: per-seed SD 0.056, identical n_ok 0.60, 95 % half-width 0.029
+== D30 (10 dev seeds; ev32 per-seed SD at a 0.5 s gap, u10 1.0 - 1.5 s: 0.129)
+  replicate (gap 0): per-seed SD 0.051, identical n_ok 0.60, 95 % half-width 0.032
+  0.1 s gap: per-seed SD 0.023, identical n_ok 0.80, 95 % half-width 0.014

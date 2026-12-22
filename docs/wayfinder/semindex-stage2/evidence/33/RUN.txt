@@ -16,7 +16,8 @@ W=/home/lab_shared/wt/semindex-ev33run   (detached at the commit that adds this 
     $W/docs/wayfinder/semindex-stage2/evidence/33/wire33.py --store /home/lab_shared/ev33-smoke \
     --p 0.2 --seeds 71 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev33-smoke-ana
   reports 4 runs, 0 skipped, 0 without full wire coverage (the other 16 stages are empty rows).
-  Result: (date, outcome)
+  Result: 2026-12-21 06:12 JST, 4/4 valid=True flags=0; wire33.py: "4 runs over 20 stages; 0 skipped, 0 without
+  full wire coverage, 0 with wire flags"; meta.json shows periods 0.5 / 1.4 and the right family flags.
 
 2. Pilot (dev seeds 71-80, u10 1.0 / 1.0 replicate / 1.1 s, 30 runs, store /home/lab_shared/ev33-pilot):
   sudo env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/33/main33.sh pilot >> /home/lab_shared/ev33-pilot.log 2>&1
@@ -25,12 +26,16 @@ W=/home/lab_shared/wt/semindex-ev33run   (detached at the commit that adds this 
     --p 0.2 --seeds 71-80 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev33-ana/pilot
   /home/lab_shared/cefore-semindex/.venv/bin/python3 -B $W/docs/wayfinder/semindex-stage2/evidence/33/pilot33.py \
     /home/lab_shared/ev33-ana/pilot/wire_by_run.csv
-  Result: (date, outcome)
+  Result: 2026-12-21 07:32 JST, 30/30 valid=True flags=0; wire33.py --pilot: "30 runs over 3 stages; 0 skipped, 0
+  without full wire coverage, 0 with wire flags". pilot33.py output is results/pilot/pilot33.out.
 
 3. Production (seeds 201-240, 800 runs, store /home/lab_shared/ev33-runs), under setsid nohup:
   sudo setsid nohup env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/33/main33.sh sweep \
     >> /home/lab_shared/ev33-runs-sweep.log 2>&1 &
-  Result: (date, outcome)
+  Result: started 2026-12-21 07:32 JST, finished 2026-12-22 19:00:47 JST (chain: smoke, then pilot, then sweep).
+  Log line: == commit 383f60852e5f5168f53ed3f145fa3a3fe2095cd7 dirty=0 src-equal-to 0dc60a4... recefore a54da931... dirty=0
+  800 "== exit 0" lines, 0 skips, 800 valid=True flags=0, no invalid runs, no _broken directory; 800 wire files;
+  wire33.py: "800 runs over 20 stages; 0 skipped, 0 without full wire coverage, 0 with wire flags"; max sample gap 0.90 s.
 
 Scoring:
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$W/src /home/lab_shared/cefore-semindex/.venv/bin/python3 -B \
@@ -38,3 +43,7 @@ Scoring:
     --p 0.2 --seeds 201-240 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev33-ana/wire
   then copy /home/lab_shared/ev33-ana/wire/*.csv into results/, and from this directory:
   /home/lab_shared/cefore-semindex/.venv/bin/python3 -B curve33.py results/wire_by_run.csv > results/curve33.out
+  -> verdict: O1 gain below 1.4 s; knee: none in range; T* = 1.1 s [0.7, 1.1]
+  Pilot outputs copied to results/pilot/ (wire_by_run.csv, wire_by_stage.csv, pilot33.out).
+Figures:
+  MPLCONFIGDIR=<tmp> /home/lab_shared/cefore-semindex/.venv/bin/python3 -B fig33.py results
