@@ -43,7 +43,7 @@ Scoring:
     --p 0.2 --seeds 201-240 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev33-ana/wire
   then copy /home/lab_shared/ev33-ana/wire/*.csv into results/, and from this directory:
   /home/lab_shared/cefore-semindex/.venv/bin/python3 -B curve33.py results/wire_by_run.csv > results/curve33.out
-  -> verdict: O1 gain below 1.4 s; knee: none in range; T* = 1.1 s [0.7, 1.1]
+  -> verdict: O1 gain below 1.4 s; knee: none in range; T* = 1.1 s [0.7, 1.1] (resamples without T*: 0 no-gain, 0 no-cost, of 2000)
   Pilot outputs copied to results/pilot/ (wire_by_run.csv, wire_by_stage.csv, pilot33.out).
 Figures:
   MPLCONFIGDIR=<tmp> /home/lab_shared/cefore-semindex/.venv/bin/python3 -B fig33.py results
