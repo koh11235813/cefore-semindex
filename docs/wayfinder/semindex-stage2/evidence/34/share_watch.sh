@@ -5,15 +5,16 @@
 # The emulator's bw_set builds one HTB class 5:1 per port, on the host end and the switch end of
 # each link, and everything waits in its one queue. MODE says what is put under 5:1 as soon as it appears:
 #   none   nothing; only the counters are recorded
-#   queue  the one queue is cut to LIMIT packets, body and index still share it
 #   share  two classes: 5:10 for body packets, guaranteed SHARE % of the rate, served first;
-#          5:20 for everything else, the rest, with a queue of LIMIT packets.
+#          5:20 for everything else, the rest. Each queues up to LIMIT packets.
 #          Either may use the whole rate while the other is idle, so the link rate is unchanged.
 #
-# Why LIMIT: cefnetd sends with a blocking sendto, and a queued packet counts against its socket's
-# send buffer (212992 bytes, about 92 full-size packets). A longer index queue would fill that buffer
-# and hold the body inside cefnetd, before it can reach its own class. A middle node queues on two
-# ports, so 2 x 40 stays under it. "queue" separates that shortening from the reserved share.
+# Why LIMIT is 1000: it is the queue 5:1 has by itself (veth's txqueuelen), so the share is the only
+# thing that differs from "none".
+# 2026-12-25 fix: it was 40, from an assumed send buffer of 212992 bytes. cefnetd's sendto blocks when
+# the packets it has queued fill that buffer, which would hold the body before its class. Cefore's
+# sysctl file sets 32 MiB, which two full ports (about 4.6 MB) never fill, and in an overload
+# test 40 packets cut the goodput to a third, probably by losing fragments of index replies.
 #
 # A body packet is one whose first name segment is "content" (Interests and Data alike). It is read
 # from the CCNx header, not searched for as text: sync replies carry body names in their payload.
@@ -26,7 +27,7 @@
 set -u
 export LC_ALL=C
 
-out=$1 parent=$2 mode=$3 kbit=$4 share=${5:-20} limit=${6:-40} period=${7:-1}
+out=$1 parent=$2 mode=$3 kbit=$4 share=${5:-20} limit=${6:-1000} period=${7:-1}
 
 # cBPF: IPv4, not a later fragment, UDP, then past the CCNx fixed+optional headers (their length is
 # byte 7), the message TLV and the name TLV: first segment is type 1, length 7, "conten(t)".
@@ -38,7 +39,6 @@ in_ns() { if [ "$1" = - ]; then shift; "$@"; else nsenter -t "$1" -n "${@:2}"; f
 batch() {
   local dev=$1
   case "$mode" in
-    queue) echo "qdisc add dev $dev parent 5:1 handle 20: pfifo limit $limit" ;;
     share)
       echo "class add dev $dev parent 5:1 classid 5:10 htb rate $((kbit * share * 10))bit ceil ${kbit}kbit burst 1600 cburst 1600 prio 0 quantum 1514"
       echo "class add dev $dev parent 5:1 classid 5:20 htb rate $((kbit * (100 - share) * 10))bit ceil ${kbit}kbit burst 1600 cburst 1600 prio 1 quantum 1514"

@@ -22,8 +22,6 @@ PAIRS = (
     ("fn", "dn"),
     ("fs", "fn"),
     ("fs", "dn"),
-    ("fq", "fn"),
-    ("fs", "fq"),
     ("fn", "fo"),
     ("dn", "do"),
 )

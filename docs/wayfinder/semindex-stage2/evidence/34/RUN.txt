@@ -7,15 +7,15 @@ E34=$W/docs/wayfinder/semindex-stage2/evidence/34
 PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
 
 0. Dry run (no root):
-  bash $E34/main34.sh --print          -> 940 evalrun commands
-  bash $E34/main34.sh --print smoke    -> 8
-  sudo $PY -B $E34/test_share_watch.py -> ok (two network namespaces, no Mininet, about 80 s)
+  bash $E34/main34.sh --print          -> 920 evalrun commands
+  bash $E34/main34.sh --print smoke    -> 7
+  sudo $PY -B $E34/test_share_watch.py -> ok (two network namespaces, no Mininet, about 55 s)
 
-1. Smoke (dev seed 71, 8 runs, store /home/lab_shared/ev34-smoke):
+1. Smoke (dev seed 71, 7 runs, store /home/lab_shared/ev34-smoke):
   sudo env W=$W bash $E34/main34.sh smoke >> /home/lab_shared/ev34-smoke.log 2>&1
   Check spec.md's smoke list. Result: not run yet.
 
-2. Production (seeds 241-260, 940 runs, store /home/lab_shared/ev34-runs), under setsid nohup:
+2. Production (seeds 241-260, 920 runs, store /home/lab_shared/ev34-runs), under setsid nohup:
   sudo setsid nohup env W=$W bash $E34/main34.sh sweep >> /home/lab_shared/ev34-sweep.log 2>&1 &
   SEEDS="241 242 ..." takes whole seeds only, so a second machine can share the work without breaking pairs.
   Result: not run yet.

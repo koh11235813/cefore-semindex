@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 
+SO_SNDBUFFORCE = 32  # not in the socket module
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -77,7 +78,7 @@ def trial(mode):
                 mode,
                 "100",
                 "20",
-                "40",
+                "1000",
                 "0.3",
             ]
         )
@@ -106,6 +107,8 @@ def trial(mode):
         def send():
             netns(a)
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            # Cefore's sysctl file gives cefnetd's sockets this much; the default would block here.
+            s.setsockopt(socket.SOL_SOCKET, SO_SNDBUFFORCE, 33554432)
             s.connect(("10.9.0.2", 9896))
             index = packet(
                 [b"semidx", b"g", b"h0", b"ix"], b"ccnx:/content/h0/r5 " * 400
@@ -160,7 +163,7 @@ def trial(mode):
 
 
 if __name__ == "__main__":
-    none, queue, share = (trial(m) for m in ("none", "queue", "share"))
+    none, share = (trial(m) for m in ("none", "share"))
     assert share[0] == share[1] and share[2] < 0.5, (
         "a body still waits or is lost with its own share"
     )
@@ -170,4 +173,5 @@ if __name__ == "__main__":
     assert int(share[3]["5:1"][0]) < 100_000 / 8 * 28 + 15_000, (
         "the port ran above its rate"
     )
+    assert none[2] is None or none[2] > 2, "the body did not wait without a share"
     print("ok")
