@@ -1,0 +1,30 @@
+evidence/34 run log and commands. W is the clean run checkout; run from /home/lab_shared.
+
+W=/home/lab_shared/wt/semindex-ev34run   (detached at the commit that adds this file, clean)
+  git -C /home/lab_shared/cefore-semindex worktree add --detach /home/lab_shared/wt/semindex-ev34run <commit>
+  main34.sh refuses unless W's src equals 0dc60a4 and the tree is clean. ReCefore stays at a54da93.
+E34=$W/docs/wayfinder/semindex-stage2/evidence/34
+PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
+
+0. Dry run (no root):
+  bash $E34/main34.sh --print          -> 940 evalrun commands
+  bash $E34/main34.sh --print smoke    -> 8
+  sudo $PY -B $E34/test_share_watch.py -> ok (two network namespaces, no Mininet, about 80 s)
+
+1. Smoke (dev seed 71, 8 runs, store /home/lab_shared/ev34-smoke):
+  sudo env W=$W bash $E34/main34.sh smoke >> /home/lab_shared/ev34-smoke.log 2>&1
+  Check spec.md's smoke list. Result: not run yet.
+
+2. Production (seeds 241-260, 940 runs, store /home/lab_shared/ev34-runs), under setsid nohup:
+  sudo setsid nohup env W=$W bash $E34/main34.sh sweep >> /home/lab_shared/ev34-sweep.log 2>&1 &
+  SEEDS="241 242 ..." takes whole seeds only, so a second machine can share the work without breaking pairs.
+  Result: not run yet.
+
+Scoring (query_ana.py once per p, because p00 is stored under p0):
+  ST="$(bash $E34/main34.sh --print 241 | grep -o "'s34[a-z0-9]*'" | tr -d "'" | sort -u)"
+  PYTHONPATH=$W/src $PY -B $E34/../29/query_ana.py --store /home/lab_shared/ev34-runs --stages $(grep -v p00 <<<"$ST") \
+    --p 0.2 --seeds 241-260 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev34-ana/p02
+  PYTHONPATH=$W/src $PY -B $E34/../29/query_ana.py --store /home/lab_shared/ev34-runs --stages $(grep p00 <<<"$ST") \
+    --p 0 --seeds 241-260 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev34-ana/p0
+  $PY -B $E34/ana34.py --store /home/lab_shared/ev34-runs --share-dir /home/lab_shared/ev34-runs/_share \
+    --records /home/lab_shared/ev34-ana/p02/records.csv /home/lab_shared/ev34-ana/p0/records.csv --out /home/lab_shared/ev34-ana/out
