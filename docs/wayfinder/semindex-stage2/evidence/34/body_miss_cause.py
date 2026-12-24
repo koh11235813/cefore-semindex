@@ -13,7 +13,12 @@ Also prints P(body within W s of finding the name) over targets found with at le
 which removes "found too late to fetch" from the comparison.
 Intervals: seed bootstrap, same draws as evidence/29 (default_rng(20261208), 2000 x 20).
 """
-import argparse, collections, csv, glob, json
+
+import argparse
+import collections
+import csv
+import glob
+import json
 import numpy as np
 
 STRETCH_S = 2.0
@@ -24,9 +29,14 @@ IDX = np.random.default_rng(20261208).integers(0, len(SEEDS), size=(2000, len(SE
 def up_stretches(events, lo, hi):
     """Stretches of [lo, hi] in which no link is down, from link_down/link_up events."""
     down, out, t = set(), [], 0.0
-    for ev in sorted((e for e in events if e["type"] in ("link_down", "link_up")), key=lambda e: e["at"]):
+    for ev in sorted(
+        (e for e in events if e["type"] in ("link_down", "link_up")),
+        key=lambda e: e["at"],
+    ):
         at, was_up = float(ev["at"]), not down
-        (down.add if ev["type"] == "link_down" else down.discard)(tuple(sorted(ev["nodes"])))
+        (down.add if ev["type"] == "link_down" else down.discard)(
+            tuple(sorted(ev["nodes"]))
+        )
         if was_up and down:
             out.append((t, at))
         elif not was_up and not down:
@@ -55,7 +65,9 @@ def main():
     ap.add_argument("--records", default="/home/lab_shared/ev29-ana/records.csv")
     ap.add_argument("--p", default="p0.2")
     a = ap.parse_args()
-    C = collections.defaultdict(lambda: collections.defaultdict(lambda: [0] * len(SEEDS)))
+    C = collections.defaultdict(
+        lambda: collections.defaultdict(lambda: [0] * len(SEEDS))
+    )
     cache = {}
     for r in csv.DictReader(open(a.records)):
         if r["match"].lower() != "true":
@@ -84,27 +96,49 @@ def main():
             if fe is not None and fe <= D:
                 c["ok"][i] += 1
                 continue
-            longest = max(up_stretches(cache[stage, seed], created + st, created + D), default=0.0)
+            longest = max(
+                up_stretches(cache[stage, seed], created + st, created + D), default=0.0
+            )
             c["path_up" if longest >= STRETCH_S else "no_path"][i] += 1
     res = {}
     for (stage, D), c in sorted(C.items()):
         z = [0] * len(SEEDS)
-        g = lambda k: c[k] if k in c else z
+
+        def g(k):
+            return c[k] if k in c else z
+
         out = {k: ratio(g(k), g("n")) for k in ("ok", "stale", "no_path", "path_up")}
         out |= {f"got{W}|left{W}": ratio(g(f"got{W}"), g(f"left{W}")) for W in (5, 10)}
         res[stage, D] = out
-        print(stage, f"D{D} n={sum(g('n'))}", *[f"{k}={show(*v)}" for k, v in out.items()])
+        print(
+            stage, f"D{D} n={sum(g('n'))}", *[f"{k}={show(*v)}" for k, v in out.items()]
+        )
     print("--- full minus diff, same seeds")
     for per in ("3p695", "6p0", "10p043"):
         for bw in ("nobw", "bw1p0", "bw0p1", "bw0p01"):
             for D in (20, 30):
-                f, d = res.get((f"s29full{per}_{bw}", D)), res.get((f"s29b{per}_{bw}", D))
+                f, d = (
+                    res.get((f"s29full{per}_{bw}", D)),
+                    res.get((f"s29b{per}_{bw}", D)),
+                )
                 if f and d:
-                    print(per, bw, f"D{D}", *[f"{k}={show(f[k][0] - d[k][0], f[k][1] - d[k][1])}" for k in f])
+                    print(
+                        per,
+                        bw,
+                        f"D{D}",
+                        *[
+                            f"{k}={show(f[k][0] - d[k][0], f[k][1] - d[k][1])}"
+                            for k in f
+                        ],
+                    )
 
 
 if __name__ == "__main__":
-    ev = [{"type": "link_down", "at": 5, "nodes": [0, 1]}, {"type": "link_down", "at": 7, "nodes": [1, 2]},
-          {"type": "link_up", "at": 9, "nodes": [0, 1]}, {"type": "link_up", "at": 12, "nodes": [1, 2]}]
+    ev = [
+        {"type": "link_down", "at": 5, "nodes": [0, 1]},
+        {"type": "link_down", "at": 7, "nodes": [1, 2]},
+        {"type": "link_up", "at": 9, "nodes": [0, 1]},
+        {"type": "link_up", "at": 12, "nodes": [1, 2]},
+    ]
     assert up_stretches(ev, 4, 20) == [1, 8] and up_stretches(ev, 6, 11) == []
     main()
