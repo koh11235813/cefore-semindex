@@ -14,6 +14,7 @@ import os
 from collections import defaultdict
 import numpy as np
 from body_miss_cause import STRETCH_S, up_stretches
+from stalls34 import stalled
 
 SEEDS = list(range(241, 261))
 IDX = np.random.default_rng(20261225).integers(0, len(SEEDS), size=(2000, len(SEEDS)))
@@ -152,6 +153,9 @@ def main():
     ap.add_argument("--share-dir")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    if a.share_dir and (bad := stalled(a.share_dir)):
+        # spec.md: such a run is moved away and redone, whatever it scored.
+        ap.error(f"runs with a stall must be redone first: {bad}")
     R = {k: (c, rates(c)) for k, c in count(a.store, a.records).items()}
     os.makedirs(a.out, exist_ok=True)
     with open(f"{a.out}/cells.csv", "w", newline="") as f:
