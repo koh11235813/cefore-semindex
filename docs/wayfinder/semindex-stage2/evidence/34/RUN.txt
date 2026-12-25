@@ -38,4 +38,5 @@ Guarantee against priority (spec.md's added section, 60 runs, about 2 h 40 min, 
   sudo setsid nohup env W=$W bash $E34/main34.sh prio >> /home/lab_shared/ev34-prio.log 2>&1 &
   Scoring: query_ana.py as above with --stages s34u10fnk0100 s34u10fsk0100 s34u10fek0100 --p 0.2, then ana34.py,
   which prints W1 and W2 when the store holds fe.
-  Result: not run yet.
+  Result: prio-smoke 1/1 valid; 60 runs, 2026-12-26 01:17 to 03:56 JST at 8505d2d on mininet-debian, 60 valid=True
+  flags=0, 0 redone, longest sample gap 1.06 s. Output in results/prio/.
