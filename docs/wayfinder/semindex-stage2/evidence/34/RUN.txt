@@ -28,3 +28,4 @@ Scoring (query_ana.py once per p, because p00 is stored under p0):
     --p 0 --seeds 241-260 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev34-ana/p0
   $PY -B $E34/ana34.py --store /home/lab_shared/ev34-runs --share-dir /home/lab_shared/ev34-runs/_share \
     --records /home/lab_shared/ev34-ana/p02/records.csv /home/lab_shared/ev34-ana/p0/records.csv --out /home/lab_shared/ev34-ana/out
+  Per machine: the same command with --seeds 241 250 (mininet-debian) or --seeds 251 260 (hpc-debian) and its own --out.

@@ -17,7 +17,14 @@ from body_miss_cause import STRETCH_S, up_stretches
 from stalls34 import stalled
 
 SEEDS = list(range(241, 261))
-IDX = np.random.default_rng(20261225).integers(0, len(SEEDS), size=(2000, len(SEEDS)))
+
+
+def draws():
+    """The seed resamples every cell shares."""
+    return np.random.default_rng(20261225).integers(0, len(SEEDS), size=(2000, len(SEEDS)))
+
+
+IDX = draws()
 KEYS = ("ok", "found", "unreached", "path_up", "no_path")  # over targets
 PAIRS = (
     ("fn", "dn"),
@@ -147,12 +154,16 @@ def share_check(share_dir):
 
 
 def main():
+    global SEEDS, IDX
     ap = argparse.ArgumentParser()
     ap.add_argument("--store", required=True)
     ap.add_argument("--records", nargs="+", required=True)
     ap.add_argument("--share-dir")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--seeds", type=int, nargs=2, default=(241, 260), metavar=("FIRST", "LAST"))
     a = ap.parse_args()
+    SEEDS = list(range(a.seeds[0], a.seeds[1] + 1))
+    IDX = draws()
     if a.share_dir and (bad := stalled(a.share_dir)):
         # spec.md: such a run is moved away and redone, whatever it scored.
         ap.error(f"runs with a stall must be redone first: {bad}")
