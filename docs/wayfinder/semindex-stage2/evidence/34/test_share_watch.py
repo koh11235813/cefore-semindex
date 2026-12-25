@@ -163,9 +163,12 @@ def trial(mode):
 
 
 if __name__ == "__main__":
-    none, share = (trial(m) for m in ("none", "share"))
+    none, share, equal = (trial(m) for m in ("none", "share", "equal"))
     assert share[0] == share[1] and share[2] < 0.5, (
         "a body still waits or is lost with its own share"
+    )
+    assert equal[0] == equal[1] and equal[2] < 1, (
+        "a body still waits or is lost with an equal-priority share"
     )
     assert 600 * share[1] < int(share[3]["5:10"][0]) < 700 * len(range(0, 130, 5)), (
         "index bytes in the body class"

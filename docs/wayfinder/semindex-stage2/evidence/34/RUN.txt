@@ -32,3 +32,10 @@ Scoring (done at a31ede1 on a merged store, /home/lab_shared/ev34-all: 920 runs;
     --records /home/lab_shared/ev34-ana/p02/records.csv /home/lab_shared/ev34-ana/p0/records.csv --out /home/lab_shared/ev34-ana/out
   Per machine: the same command with --seeds 241 250 (mininet-debian) or --seeds 251 260 (hpc-debian) and its own --out.
   Figures: python3 -B $E34/figs.py $E34/results/cells.csv $E34/results
+
+Guarantee against priority (spec.md's added section, 60 runs, about 2 h 40 min, store /home/lab_shared/ev34-prio):
+  sudo env W=$W bash $E34/main34.sh prio-smoke >> /home/lab_shared/ev34-prio.log 2>&1      (fe, dev seed 71)
+  sudo setsid nohup env W=$W bash $E34/main34.sh prio >> /home/lab_shared/ev34-prio.log 2>&1 &
+  Scoring: query_ana.py as above with --stages s34u10fnk0100 s34u10fsk0100 s34u10fek0100 --p 0.2, then ana34.py,
+  which prints W1 and W2 when the store holds fe.
+  Result: not run yet.

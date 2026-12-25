@@ -8,6 +8,7 @@
 #   share  two classes: 5:10 for body packets, guaranteed SHARE % of the rate, served first;
 #          5:20 for everything else, the rest. Each queues up to LIMIT packets.
 #          Either may use the whole rate while the other is idle, so the link rate is unchanged.
+#   equal  share, but the body is not served first: both classes have the same priority
 #
 # Why LIMIT is 1000: it is the queue 5:1 has by itself (veth's txqueuelen), so the share is the only
 # thing that differs from "none".
@@ -37,10 +38,11 @@ BODY_BPF='18,40 0 0 12,21 0 15 2048,40 0 0 20,69 13 0 8191,48 0 0 23,21 0 11 17,
 in_ns() { if [ "$1" = - ]; then shift; "$@"; else nsenter -t "$1" -n "${@:2}"; fi; }
 
 batch() {
-  local dev=$1
+  local dev=$1 body_prio=0
+  [ "$mode" = equal ] && body_prio=1
   case "$mode" in
-    share)
-      echo "class add dev $dev parent 5:1 classid 5:10 htb rate $((kbit * share * 10))bit ceil ${kbit}kbit burst 1600 cburst 1600 prio 0 quantum 1514"
+    share | equal)
+      echo "class add dev $dev parent 5:1 classid 5:10 htb rate $((kbit * share * 10))bit ceil ${kbit}kbit burst 1600 cburst 1600 prio $body_prio quantum 1514"
       echo "class add dev $dev parent 5:1 classid 5:20 htb rate $((kbit * (100 - share) * 10))bit ceil ${kbit}kbit burst 1600 cburst 1600 prio 1 quantum 1514"
       echo "qdisc add dev $dev parent 5:10 handle 10: pfifo limit $limit"
       echo "qdisc add dev $dev parent 5:20 handle 20: pfifo limit $limit"

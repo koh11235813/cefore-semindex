@@ -32,6 +32,8 @@ PAIRS = (
     ("fs", "dn"),
     ("fn", "fo"),
     ("dn", "do"),
+    ("fe", "fn"),
+    ("fs", "fe"),
 )
 DISC_MARGIN = 0.10  # spec.md: a discovery loss up to this is "not large"
 
@@ -132,6 +134,18 @@ def verdicts(diff):
     return out
 
 
+def prio_verdicts(diff):
+    """spec.md's W1 and W2, for the runs that tell the guarantee from the priority."""
+    d = {(a, b, k): diff("u10", a, b, 100, k) for a, b in (("fe", "fn"), ("fs", "fe")) for k in KEYS}
+    w1 = d["fe", "fn", "ok"][1] > 0 and d["fe", "fn", "unreached"][2] < 0
+    w2 = d["fs", "fe", "ok"][1] > 0
+    return [
+        f"W1 the guarantee alone brings the body back: {'yes' if w1 else 'not shown'}",
+        f"W2 serving the body first adds to it: {'yes' if w2 else 'not shown'}",
+        *(f"{a}-{b} {k} {p:+.3f} [{lo:+.3f}, {hi:+.3f}]" for (a, b, k), (p, lo, hi) in d.items()),
+    ]
+
+
 def share_check(share_dir):
     """Per stage: worst queue and drops on the host ports, and the bytes the body class carried."""
     acc = defaultdict(lambda: [0, 0, 0, 0])
@@ -221,7 +235,8 @@ def main():
                                 *(f"{v:+.4f}" for v in diff(fam, x, y, kbit, q, D)),
                             ]
                         )
-    for line in verdicts(diff) + (share_check(a.share_dir) if a.share_dir else []):
+    lines = prio_verdicts(diff) if ("u10", "fe", 100, 20) in R else verdicts(diff)
+    for line in lines + (share_check(a.share_dir) if a.share_dir else []):
         print(line)
 
 

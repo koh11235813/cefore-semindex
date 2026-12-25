@@ -8,6 +8,7 @@
 # Arms:     fn full replication; fs full replication with 20 % of every port reserved for the body;
 #           dn diff sync;
 #           fo, do = fn, dn with h4 fetching no body (h0 still puts them).
+#           fe fs without its priority: the same 20 %, served in turn with the index. Only in "prio".
 # Families: u10 uniform 8-12 s, e10 exponential mean 10 s, g10 lognormal sigma 1.5 mean 10 s (all
 #           p 0.2), p00 no outage (p 0).
 # Cells per seed, 46 in all:
@@ -17,6 +18,9 @@
 # 46 x 20 seeds = 920 runs, store /home/lab_shared/ev34-runs. Smoke: dev seed 71, u10 100 kbps x 5
 # arms, p00 100 kbps fs and u10 30 kbps fs = 7 runs, store /home/lab_shared/ev34-smoke.
 #
+# prio: u10 100 kbps x fn fs fe x 20 seeds = 60 runs, store /home/lab_shared/ev34-prio. fn and fs run
+# again, because seeds 251-260 of the main sweep ran on another machine. prio-smoke: fe on seed 71.
+#
 # Stage name s34<family><arm>k<kbps, 4 digits>, e.g. s34u10fsk0100: 13 characters in every cell,
 # because the name is part of every Interest.
 #
@@ -24,7 +28,7 @@
 # $S/_share/<stage>_seed<seed>.tsv. A run where it did not build all 16 ports stops the sweep.
 #
 # Usage:
-#   sudo env W=<clean run checkout> [SEEDS="241 242 ..."] bash main34.sh sweep | smoke
+#   sudo env W=<clean run checkout> [SEEDS="241 242 ..."] bash main34.sh sweep | smoke | prio | prio-smoke
 #   bash main34.sh --print [SEED|smoke]
 set -u
 
@@ -33,6 +37,7 @@ W="${W:-/home/lab_shared/wt/semindex-ev34}"
 R="${R:-/home/lab_shared/cefore-emu-sslab}"
 S="${S:-/home/lab_shared/ev34-runs}"
 SMOKE_S=/home/lab_shared/ev34-smoke
+PRIO_S=/home/lab_shared/ev34-prio
 PY="${PY:-/home/lab_shared/cefore-semindex/.venv/bin/python3}"
 
 SRC_COMMIT=0dc60a403404bcce479c88f1091ccb7ad0f33036
@@ -140,7 +145,7 @@ run_cell() {
   local fam="$1" arm="$2" kbit="$3" seed="$4" stage p mode sync= query=(--query-filter "$QUERY_FILTER")
   stage="s34$fam${arm}k$(printf %04d "$kbit")"
   p=p0.2; [ "$fam" = p00 ] && p=p0
-  case "$arm" in fs) mode=share ;; *) mode=none ;; esac
+  case "$arm" in fs) mode=share ;; fe) mode=equal ;; *) mode=none ;; esac
   case "$arm" in f?) sync="--sync-mode full" ;; esac
   case "$arm" in ?o) query=() ;; esac
   if ! seed_allowed "$seed"; then
@@ -207,6 +212,13 @@ smoke() {
   run_cell u10 fs 30 "$SMOKE_SEEDS"
 }
 
+prio() {
+  local seed arm
+  for seed in $SEEDS_LIST; do
+    for arm in fn fs fe; do run_cell u10 "$arm" 100 "$seed"; done
+  done
+}
+
 preflight() {
   refuse_if_testbed_running
   refuse_if_small_buffers
@@ -232,9 +244,26 @@ case "${1:-}" in
     preflight
     smoke
     ;;
+  prio)
+    S="$PRIO_S"
+    SEEDS_LIST="${SEEDS:-$SEEDS_ALL}"
+    preflight
+    prio
+    ;;
+  prio-smoke)
+    S="$SMOKE_S"
+    preflight
+    run_cell u10 fe 100 "$SMOKE_SEEDS"
+    ;;
   --print)
     PRINT=1
     case "${2:-}" in
+      prio)
+        S="$PRIO_S"
+        SEEDS_LIST="$SEEDS_ALL"
+        echo "== prio (60 commands)"
+        prio
+        ;;
       smoke)
         S="$SMOKE_S"
         echo "== smoke (7 commands)"
@@ -253,7 +282,7 @@ case "${1:-}" in
     esac
     ;;
   *)
-    echo "usage: sudo bash main34.sh sweep | smoke   (or: bash main34.sh --print [SEED|smoke])"; exit 2
+    echo "usage: sudo bash main34.sh sweep | smoke | prio | prio-smoke   (or: bash main34.sh --print [SEED|smoke|prio])"; exit 2
     ;;
 esac
 echo "== main34 ${1} finished $(date -Is)"
