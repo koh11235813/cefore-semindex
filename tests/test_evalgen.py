@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from semindex import evalgen, gen, schema
-from semindex.agent import load_config
+from semindex.agent import load_config, validate_config
 from semindex.gen import ExperimentError, parse_experiment
 
 
@@ -2081,8 +2081,8 @@ def test_a_query_filter_adds_the_query_on_h4_against_h0_by_default():
 @pytest.mark.parametrize(
     "kwargs, message",
     [
-        ({"body_bytes": 0}, "body_bytes must be in range [1, 1024]"),
-        ({"body_bytes": 2048}, "body_bytes must be in range [1, 1024]"),
+        ({"body_bytes": 0}, "body_bytes must be in range [1, 131072]"),
+        ({"body_bytes": 131073}, "body_bytes must be in range [1, 131072]"),
         ({"query_host": 4}, "query_host requires query_filter"),
         ({"query_filter": {"zone": "nowhere"}}, f"query.filter.zone must be one of {sorted(schema.ZONES)}"),
         ({"query_filter": {}, "query_host": 2}, "query.host must not run probes"),
@@ -2508,3 +2508,36 @@ def test_cli_refuses_bad_family_flags_before_anything_is_written(tmp_path: Path,
     assert evalgen.main(["--p", "0.2", "--seed", "1", "--stage", "s6", "--out", str(outdir)] + extra) == 1
     assert capsys.readouterr().err == f"semindex.evalgen: {message}\n"
     assert not outdir.exists()
+
+
+def test_a_chunk_window_reaches_the_query_host_and_no_probes_empties_h2s():
+    """body_chunk_window lands only in h4's agent config; probes=False leaves h2 without
+    probes; neither changes anything else, and both leave no trace when not given."""
+    query = {"body_bytes": 4096, "query_filter": {"zone": "zone1"}}
+    plain = evalgen.build_experiment(0.2, 7, "s2", "/out", **query)
+    changed = evalgen.build_experiment(0.2, 7, "s2", "/out", **query, body_chunk_window=4, probes=False)
+    assert changed == {**plain, "body_chunk_window": 4, "probes": {}}
+    before = gen.generate(parse_experiment(plain), "/cfg").agent_configs
+    after = gen.generate(parse_experiment(changed), "/cfg").agent_configs
+    assert after["h4"] == {**before["h4"], "body_chunk_window": 4}
+    assert after["h2"] == {**before["h2"], "probes": []}
+    assert all(after[h] == before[h] for h in ("h0", "h1", "h3"))
+    assert validate_config({**after["h4"], "cefore_conf_dir": "/c", "state_dir": "/s"}).body_chunk_window == 4
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"body_chunk_window": 0}, "body_chunk_window must be in range [1, 64]"),
+        ({"body_chunk_window": 65}, "body_chunk_window must be in range [1, 64]"),
+        ({"body_chunk_window": 4}, "body_chunk_window requires query"),
+    ],
+)
+def test_a_bad_chunk_window_is_rejected_up_front(kwargs: dict, message: str):
+    """validate_settings and build_experiment refuse each bad window with the same message."""
+    with pytest.raises(ExperimentError) as excinfo:
+        evalgen.validate_settings(1, None, **kwargs)
+    assert str(excinfo.value) == message
+    with pytest.raises(ExperimentError) as excinfo:
+        evalgen.build_experiment(0.2, 7, "s2", "/out", **kwargs)
+    assert str(excinfo.value) == message

@@ -14,7 +14,7 @@ The Publisher is still `cefputfile`, the command ReCefore's `put` runs. Only the
 ## Consequences
 
 - Body puts have no results.json rows. The validity check reads h0's `body_puts.jsonl` instead and flags each body without a successful line as `body_put_failed:<seq>`, each whose put started more than the record-schedule slack past its time as `body_put_late:<seq>`, or the whole file as `body_puts_unreadable:h0`. The seed put keeps its own check.
-- A body is at most 1024 bytes, cefputfile's default block size, so it is exactly one chunk. The put passes no block size.
+- A body is at most 128 KiB, put in chunks of cefputfile's default block size, 1024 bytes; the put passes no block size. Until 2026-12-27 the limit was 1024 bytes, exactly one chunk. The query host asks for one chunk at a time unless `body_chunk_window` says more, and a retry asks only for the chunks still missing. The bodies of one run must fit the publisher's local cache (32768 chunks in ReCefore's publisher template).
 - The body name uses the seq the agent will give the record. The generator ranks the schedule by `at_s`, ties in schedule order, which is the order the agent creates records in.
 - h2's probes fetch whatever their first match names, so with bodies a probe of an h0 record fetches an N-byte body rather than the seed body.
 - A restart of h0's host apps also restarts the body publisher, which then puts every body again from the start. No generated run restarts h0.

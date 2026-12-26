@@ -400,6 +400,7 @@ def validate_settings(
     body_bytes: int | None = None,
     query_filter: dict | None = None,
     query_host: int | None = None,
+    body_chunk_window: int | None = None,
 ) -> None:
     """Reject a records-per-generation count that is not an integer >= 1, a workload
     name that is not one of WORKLOADS, or interval
@@ -484,6 +485,7 @@ def validate_settings(
         frozenset({PROBE_HOST}),
         have_body_bytes=body_bytes is not None,
     )
+    gen.parse_body_chunk_window(body_chunk_window, have_query=query_filter is not None)
 
 
 def _query(query_filter: dict | None, query_host: int | None) -> dict | None:
@@ -989,6 +991,8 @@ def build_experiment(
     body_bytes: int | None = None,
     query_filter: dict | None = None,
     query_host: int | None = None,
+    body_chunk_window: int | None = None,
+    probes: bool = True,
 ) -> dict:
     """Build the one `semindex.gen` experiment description this (p, seed, stage) run needs.
 
@@ -1054,6 +1058,10 @@ def build_experiment(
     `query_host` (default DEFAULT_QUERY_HOST) has that host's agent fetch the body
     of every h0 record it stores that matches the filter, and requires
     `body_bytes`; each is written only when given.
+
+    2026-12-27: `body_chunk_window` is how many chunks of a body the query host asks for
+    at once, and `probes=False` leaves out PROBE_HOST's probes, whose body fetches are a
+    load of their own once bodies are large.
     The defaults give stage 1's schedule and agent configs, byte for byte.
 
     2026-10-29: the agents' own synchronous default changed from SQLite's FULL
@@ -1081,6 +1089,7 @@ def build_experiment(
         body_bytes=body_bytes,
         query_filter=query_filter,
         query_host=query_host,
+        body_chunk_window=body_chunk_window,
     )
     name = f"{stage}_p{_format_p_fixed(p)}_seed{seed}"
     schedule = {str(host): _record_schedule(host, seed, k, workload) for host in RECORD_ORIGIN_HOSTS}
@@ -1106,7 +1115,7 @@ def build_experiment(
             "cache_time": PUBLISHER_CACHE_TIME,
         },
         "schedule": schedule,
-        "probes": {str(PROBE_HOST): _probe_schedule(seed)},
+        "probes": {str(PROBE_HOST): _probe_schedule(seed)} if probes else {},
         # 2026-12-08: the bw_set events lead, at at = 0, and are left out
         # entirely without a rate, so a run made without one keeps the events
         # (and so the bytes) it had before the rate could be set.
@@ -1157,6 +1166,8 @@ def build_experiment(
     query = _query(query_filter, query_host)
     if query is not None:
         raw["query"] = query
+    if body_chunk_window is not None:
+        raw["body_chunk_window"] = body_chunk_window
     return raw
 
 
@@ -1183,6 +1194,8 @@ def generate_run(
     body_bytes: int | None = None,
     query_filter: dict | None = None,
     query_host: int | None = None,
+    body_chunk_window: int | None = None,
+    probes: bool = True,
 ) -> list[str]:
     """Build and write one run's experiment description, ReCefore YAML and agent configs.
 
@@ -1234,6 +1247,8 @@ def generate_run(
         body_bytes=body_bytes,
         query_filter=query_filter,
         query_host=query_host,
+        body_chunk_window=body_chunk_window,
+        probes=probes,
     )
     gen.parse_experiment(raw)  # raises gen.ExperimentError before any filesystem write
 
@@ -1414,6 +1429,20 @@ def add_body_and_query_args(parser: argparse.ArgumentParser) -> None:
         dest="query_host",
         help=f"the host whose agent runs the query (default h{DEFAULT_QUERY_HOST}); only with --query-filter",
     )
+    parser.add_argument(
+        "--body-chunk-window",
+        type=int,
+        default=None,
+        dest="body_chunk_window",
+        help="how many chunks of a body the query host asks for at once "
+        f"(1..{gen.BODY_CHUNK_WINDOW_MAX}, default 1); only with --query-filter",
+    )
+    parser.add_argument(
+        "--no-probes",
+        action="store_false",
+        dest="probes",
+        help=f"leave out h{PROBE_HOST}'s probes; each fetches a whole body, a load of its own when bodies are large",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1444,6 +1473,8 @@ def main(argv: list[str] | None = None) -> int:
             body_bytes=args.body_bytes,
             query_filter=parse_query_filter_arg(args.query_filter),
             query_host=args.query_host,
+            body_chunk_window=args.body_chunk_window,
+            probes=args.probes,
         )
     except gen.ExperimentError as exc:
         print(f"semindex.evalgen: {exc}", file=sys.stderr)
