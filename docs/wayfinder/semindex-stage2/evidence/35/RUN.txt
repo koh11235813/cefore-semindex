@@ -26,7 +26,10 @@ PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
 3. Sweep (360 runs, about 16 h), under setsid nohup, with that WINDOW:
   sudo setsid nohup env W=$W WINDOW=<n> bash $E/35/main35.sh sweep >> /home/lab_shared/ev35-sweep.log 2>&1 &
 
-4. Scoring:
+   Result: smoke 3/3 and pilot 24/24 valid, 0 redone, WINDOW=8 (5, 6, 7 bodies for 1, 4, 8). Sweep started
+   2026-12-27 03:15 JST at 25c9ec9, worktree wt/semindex-ev35size (the name above was taken).
+
+4. Scoring (ana35.py from the commit that adds spec.md's 2026-12-27 section, not from 25c9ec9):
   $PY -B $E/34/stalls34.py /home/lab_shared/ev35-runs/_share      -> move away and redo what it prints
   ST="$(WINDOW=<n> bash $E/35/main35.sh --print sweep | grep -o "'s35[a-z0-9]*'" | tr -d "'" | sort -u)"
   PYTHONPATH=$W/src $PY -B $E/29/query_ana.py --store /home/lab_shared/ev35-runs --stages $ST \

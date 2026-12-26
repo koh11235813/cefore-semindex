@@ -154,6 +154,28 @@ def share_check(share_dir):
     return [f"{s}: longest host queue {a[0]} packets, dropped {a[1]}, body class {a[2]} of {a[3]} bytes" for s, a in sorted(acc.items())]
 
 
+def flow(share_dir):
+    """Per fe stage, how fast the body class ran while it ran, on each run's busiest port, pooled
+    over the runs' one-second samples. body_kbps averages over outages too, so by itself it
+    cannot tell an unused guarantee from a cut path."""
+    acc = defaultdict(list)
+    for path in sorted(glob.glob(f"{share_dir}/s35fe*.tsv")):
+        ports = defaultdict(list)
+        for line in open(path):
+            c = line.rstrip("\n").split("\t")
+            if c[1] == "tc" and c[4] == "5:10":
+                ports[c[2], c[3]].append((float(c[0]), int(c[5])))
+        busiest = max(ports.values(), key=lambda s: s[-1][1] - s[0][1])
+        acc[os.path.basename(path).split("_seed")[0]] += [
+            (b1 - b0) * 8 / 1000 / (t1 - t0) for (t0, b0), (t1, b1) in zip(busiest, busiest[1:])
+        ]
+    return [
+        f"{s}: body class sending in {np.mean(np.array(v) > 0):.0%} of samples, median {np.median([x for x in v if x > 0] or [0]):.1f} kbps then, "
+        f"at or over the 20 kbps guarantee in {np.mean(np.array(v) >= 20):.0%} of samples"
+        for s, v in sorted(acc.items())
+    ]
+
+
 def write(path, header, rows):
     """One csv, numbers to four decimals."""
     with open(path, "w", newline="") as f:
@@ -210,7 +232,7 @@ def main():
         ),
     )
     print(f"chunk window {window}")
-    print("\n".join(verdicts(R) + share_check(a.share_dir)))
+    print("\n".join(verdicts(R) + flow(a.share_dir) + share_check(a.share_dir)))
 
 
 if __name__ == "__main__":
