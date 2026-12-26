@@ -35,7 +35,10 @@ needs that an in-memory one does not:
   the next chunk's Interest is sent from there, and its per-chunk deadline
   is judged there, so the loop keeps stepping while a body is in flight.
   At most one fetch exists at a time: every eval probe body has the same
-  name, so two concurrent fetches' chunks could not be told apart. A chunk
+  name, so two concurrent fetches' chunks could not be told apart. That one
+  fetch may have several chunks outstanding (2026-12-27: bodies of many
+  chunks; one chunk per round trip would cap a body at about 20 kbit/s over
+  four 100 kbit/s hops, whatever the links allow). A chunk
   is never retransmitted (Cefore v0.12's PIT absorbs a same-name retry
   within lifetime + 1 s), and its deadline is kept out of the sync
   Interest deadline table, which would report it to the engine as a
@@ -80,7 +83,7 @@ than by a thread or a second handle of its own.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
 from semindex import holder_state, names, schema, snapshot
@@ -121,7 +124,7 @@ class CefpycoHandle(Protocol):
 
 @dataclass
 class _ContentFetch:
-    """The one in-flight content fetch: which chunk it waits for, until when, and what it has so far.
+    """The one in-flight content fetch: which chunks it waits for, until when, and what it has so far.
 
     `result` stays None while the fetch is still waiting; once set, the
     fetch is finished and only waits for the agent to take the result
@@ -132,10 +135,31 @@ class _ContentFetch:
     name: str
     chunk_lifetime_ms: int
     max_chunks: int
-    chunk_num: int = 0
-    deadline: float = 0.0
-    total: int = 0
+    window: int
+    resume: bool
+    # chunk number -> its Interest's deadline
+    outstanding: dict[int, float] = field(default_factory=dict)
+    # chunk number -> its payload size; the payload itself is never needed
+    received: dict[int, int] = field(default_factory=dict)
+    # The last chunk's number, unknown until that chunk itself arrives:
+    # cefputfile marks the end on the last chunk only.
+    end: int | None = None
+    # A chunk's deadline has passed: nothing more is sent, and the fetch fails
+    # once the chunks still outstanding have arrived or run out too.
+    expired: bool = False
     result: tuple[bool, int] | None = None
+
+    def total(self) -> int:
+        """Bytes of the body held so far."""
+        return sum(self.received.values())
+
+    def next_chunk(self) -> int | None:
+        """The lowest chunk neither held nor asked for, or None when there is none to ask for."""
+        last = self.max_chunks - 1 if self.end is None else self.end
+        chunk_num = 0
+        while chunk_num in self.received or chunk_num in self.outstanding:
+            chunk_num += 1
+        return chunk_num if chunk_num <= last else None
 
 
 class CefpycoTransport:
@@ -185,6 +209,8 @@ class CefpycoTransport:
         self._should_stop = should_stop if should_stop is not None else (lambda: False)
         self._deadlines: dict[str, float] = {}
         self._fetch: _ContentFetch | None = None
+        # name -> the chunks a failed resume fetch left behind, and the end if known
+        self._partial: dict[str, tuple[dict[int, int], int | None]] = {}
         self.bytes_sent = 0
         self.bytes_received = 0
         self.control_bytes_sent = 0
@@ -279,22 +305,37 @@ class CefpycoTransport:
 
     # -- the one content fetch, advanced by poll() ------------------------------
 
-    def start_fetch(self, name: str, *, chunk_lifetime_ms: int, max_chunks: int = 100_000) -> None:
+    def start_fetch(
+        self,
+        name: str,
+        *,
+        chunk_lifetime_ms: int,
+        max_chunks: int = 100_000,
+        window: int = 1,
+        resume: bool = False,
+    ) -> None:
         """Start fetching every chunk of a cefputfile-published object under `name`, chunk 0..end.
 
-        Sends only chunk 0's Interest and returns; poll() then consumes
-        each chunk's Data, sends the next chunk's Interest and judges each
-        chunk's own deadline (sent-at + chunk_lifetime_ms). The fetch
-        finishes, mirroring cefpyco's own semindex_smoke/chunk_fetch.py and
-        the old blocking fetch_content exactly:
+        Sends only the first Interest and returns; poll() then consumes
+        each chunk's Data, sends further chunks' Interests and judges each
+        chunk's own deadline (sent-at + chunk_lifetime_ms). At most `window`
+        chunk Interests are outstanding; the default 1 mirrors cefpyco's own
+        semindex_smoke/chunk_fetch.py and the old blocking fetch_content
+        exactly. A wider window opens only once chunk 0 is held, so a
+        one-chunk object costs one Interest at any window. The fetch finishes:
 
-        - (True, total_bytes) on the chunk whose end_chunk_num equals its
-          own chunk_num;
-        - (False, bytes_so_far) once a chunk's deadline passes with no
-          matching Data (no retransmit, see the module docstring), once
-          max_chunks chunks have been consumed without an end_chunk_num (a
-          guard against spinning forever on an object published without
-          one; max_chunks must be >= 1), or once abort_fetch() ends it.
+        - (True, total_bytes) once the last chunk (end_chunk_num equal to its
+          own chunk_num) and every chunk before it are held;
+        - (False, bytes_so_far) once a chunk's deadline has passed with no
+          matching Data (no retransmit, see the module docstring) and no
+          other chunk is still outstanding, once max_chunks chunks have been
+          consumed without an end_chunk_num (a guard against spinning forever
+          on an object published without one; max_chunks must be >= 1), or
+          once abort_fetch() ends it.
+
+        With `resume`, a failed fetch leaves its chunks behind and the next
+        resume fetch of the same name asks only for the missing ones; the
+        totals then include what was held already.
 
         Raises RuntimeError if a previous fetch has not been settled yet
         (still in flight, or finished but its result not taken): there is
@@ -302,8 +343,13 @@ class CefpycoTransport:
         """
         if self._fetch is not None:
             raise RuntimeError("a content fetch is still unsettled")
-        self._fetch = _ContentFetch(name=name, chunk_lifetime_ms=chunk_lifetime_ms, max_chunks=max_chunks)
-        self._send_chunk_interest(self._fetch)
+        fetch = _ContentFetch(
+            name=name, chunk_lifetime_ms=chunk_lifetime_ms, max_chunks=max_chunks, window=window, resume=resume
+        )
+        if resume:
+            fetch.received, fetch.end = self._partial.pop(name, ({}, None))
+        self._fetch = fetch
+        self._advance_fetch(fetch)
 
     def fetch_in_flight(self) -> bool:
         """Whether a fetch has been started and is still waiting for a chunk."""
@@ -323,22 +369,42 @@ class CefpycoTransport:
         agent's stop path; a fetch that already finished keeps its own result,
         and with no fetch this does nothing."""
         if self.fetch_in_flight():
-            self._fetch.result = (False, self._fetch.total)
+            self._fail_fetch(self._fetch)
 
-    def _send_chunk_interest(self, fetch: _ContentFetch) -> None:
-        """Send the Interest for `fetch`'s current chunk and start that chunk's deadline.
+    def _fail_fetch(self, fetch: _ContentFetch) -> None:
+        """Finish `fetch` as a failure, keeping its chunks for the next attempt if it resumes."""
+        fetch.result = (False, fetch.total())
+        if fetch.resume:
+            self._partial[fetch.name] = (fetch.received, fetch.end)
+
+    def _advance_fetch(self, fetch: _ContentFetch) -> None:
+        """Finish `fetch` if nothing is left to wait for, else fill its window with Interests."""
+        if fetch.end is not None and all(n in fetch.received for n in range(fetch.end + 1)):
+            fetch.result = (True, fetch.total())
+            return
+        window = fetch.window if 0 in fetch.received else 1
+        while not fetch.expired and len(fetch.outstanding) < window:
+            chunk_num = fetch.next_chunk()
+            if chunk_num is None:
+                break
+            self._send_chunk_interest(fetch, chunk_num)
+        if not fetch.outstanding:
+            self._fail_fetch(fetch)
+
+    def _send_chunk_interest(self, fetch: _ContentFetch, chunk_num: int) -> None:
+        """Send the Interest for `fetch`'s chunk `chunk_num` and start that chunk's deadline.
 
         The deadline lives on the fetch itself, never in self._deadlines:
         _check_timeouts would hand it to engine.on_fetch_timeout, which
         reads it as a sync record fetch that timed out. Only bytes_sent
         moves, never control_bytes_sent (module docstring "Byte counters").
         """
-        self._handle.send_interest(fetch.name, chunk_num=fetch.chunk_num, lifetime=fetch.chunk_lifetime_ms)
+        self._handle.send_interest(fetch.name, chunk_num=chunk_num, lifetime=fetch.chunk_lifetime_ms)
         self.bytes_sent += len(fetch.name.encode("utf-8"))
-        fetch.deadline = self._clock() + fetch.chunk_lifetime_ms / 1000.0
+        fetch.outstanding[chunk_num] = self._clock() + fetch.chunk_lifetime_ms / 1000.0
 
     def _consume_fetch_chunk(self, info: CefpycoPacket) -> bool:
-        """Take `info` as the in-flight fetch's awaited chunk if it is one; True if it was.
+        """Take `info` as a chunk the in-flight fetch awaits if it is one; True if it was.
 
         Intercepted here, ahead of _dispatch, so the chunk's bytes are
         counted exactly once and only into bytes_received: _route_data
@@ -351,29 +417,35 @@ class CefpycoTransport:
         fetch = self._fetch
         if fetch is None or fetch.result is not None:
             return False
-        if not (info.is_data and info.name == fetch.name and info.chunk_num == fetch.chunk_num):
+        if not (info.is_data and info.name == fetch.name and info.chunk_num in fetch.outstanding):
             return False
         payload = info.payload or b""
         self.bytes_received += len(fetch.name.encode("utf-8")) + len(payload)
-        fetch.total += len(payload)
-        if info.end_chunk_num is not None and info.end_chunk_num == fetch.chunk_num:
-            fetch.result = (True, fetch.total)
-            return True
-        fetch.chunk_num += 1
-        if fetch.chunk_num >= fetch.max_chunks:
-            fetch.result = (False, fetch.total)
-        else:
-            self._send_chunk_interest(fetch)
+        del fetch.outstanding[info.chunk_num]
+        fetch.received[info.chunk_num] = len(payload)
+        if info.end_chunk_num is not None and info.end_chunk_num == info.chunk_num:
+            fetch.end = info.chunk_num
+            # Chunks asked for past the end do not exist: their deadlines must not fail the fetch.
+            fetch.outstanding = {n: at for n, at in fetch.outstanding.items() if n < fetch.end}
+        self._advance_fetch(fetch)
         return True
 
     def _check_fetch_deadline(self, now: float) -> None:
-        """Fail a still-waiting fetch whose current chunk's deadline has been reached.
+        """Drop the still-waiting fetch's chunks whose deadline has been reached; the
+        fetch then fails as soon as no other chunk is outstanding.
 
+        Waiting for the others keeps chunks already on their way, which a
+        resumed fetch would otherwise have carried over the link again.
         `>=`, matching the old fetch_content's `while clock < deadline` wait.
         """
         fetch = self._fetch
-        if fetch is not None and fetch.result is None and now >= fetch.deadline:
-            fetch.result = (False, fetch.total)
+        if fetch is None or fetch.result is not None:
+            return
+        waiting = {n: at for n, at in fetch.outstanding.items() if now < at}
+        if len(waiting) < len(fetch.outstanding):
+            fetch.outstanding = waiting
+            fetch.expired = True
+            self._advance_fetch(fetch)
 
     # -- packet dispatch ---------------------------------------------------------
 

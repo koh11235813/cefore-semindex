@@ -1250,23 +1250,23 @@ def test_write_experiment_writes_the_body_publisher_config_and_an_n_byte_body(tm
 @pytest.mark.parametrize(
     "value, message",
     [
-        (0, "body_bytes must be in range [1, 1024]"),
-        (1025, "body_bytes must be in range [1, 1024]"),
+        (0, "body_bytes must be in range [1, 131072]"),
+        (131073, "body_bytes must be in range [1, 131072]"),
         (10.0, "body_bytes must be an integer"),
         (True, "body_bytes must be an integer"),
     ],
 )
 def test_parse_experiment_rejects_a_bad_body_bytes(value, message):
-    """body_bytes must be an integer that fits one cefputfile default block."""
+    """body_bytes must be an integer within the allowed range."""
     with pytest.raises(ExperimentError) as exc_info:
         parse_experiment(_minimal_raw(body_bytes=value))
     assert str(exc_info.value) == message
 
 
 def test_parse_experiment_accepts_body_bytes_at_both_ends():
-    """1 and 1024 are both accepted."""
+    """1 and 131072 are both accepted."""
     assert parse_experiment(_minimal_raw(body_bytes=1)).body_bytes == 1
-    assert parse_experiment(_minimal_raw(body_bytes=1024)).body_bytes == 1024
+    assert parse_experiment(_minimal_raw(body_bytes=131072)).body_bytes == 131072
 
 
 def test_a_query_reaches_only_the_query_hosts_agent_config():

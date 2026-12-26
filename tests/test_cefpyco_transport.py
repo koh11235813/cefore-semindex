@@ -668,3 +668,83 @@ def test_poll_routes_a_snapshot_page_reply_to_the_engine_and_counts_it_as_contro
     assert engine.on_snapshot_page_calls == [(name, payload, 7.0)]
     assert engine.on_record_calls == []
     assert transport.control_bytes_received == len(name) + len(payload)
+
+
+_BODY = "ccnx:/content/h0/r1"
+
+
+def _chunk(chunk_num: int, end: int | None = None, payload: bytes = b"ab") -> _FakePacket:
+    """One chunk of _BODY, marked as the last one when `end` is its own number."""
+    return _FakePacket(is_data=True, name=_BODY, payload=payload, chunk_num=chunk_num, end_chunk_num=end)
+
+
+def _sent_chunks(handle: _FakeHandle) -> list[int]:
+    """The chunk numbers asked for so far, in order."""
+    return [chunk_num for (_name, chunk_num, _lifetime) in handle.sent_interests]
+
+
+def test_a_window_opens_after_chunk_0_and_takes_chunks_in_any_order():
+    """Chunk 0 goes alone, then `window` Interests stay outstanding; the fetch succeeds only
+    once every chunk up to the marked end is held, not when the end itself arrives."""
+    clock = _FakeClock(0.0)
+    handle = _FakeHandle([_chunk(0), _chunk(2), _chunk(3, end=3), _chunk(1)], clock=clock)
+    transport = CefpycoTransport(handle, _StubEngine(), clock=clock)
+    transport.start_fetch(_BODY, chunk_lifetime_ms=2000, window=3)
+    assert _sent_chunks(handle) == [0]
+    transport.poll()
+    assert _sent_chunks(handle) == [0, 1, 2, 3]
+    transport.poll()
+    assert _sent_chunks(handle) == [0, 1, 2, 3, 4]
+    transport.poll()  # the end: chunk 4 does not exist, and nothing past the end is asked for
+    assert transport.take_fetch_result() is None
+    transport.poll()
+    assert transport.take_fetch_result() == (True, 8)
+    assert _sent_chunks(handle) == [0, 1, 2, 3, 4]
+
+
+def test_a_one_chunk_body_costs_one_interest_at_any_window():
+    """The window never overshoots a body that fits one chunk."""
+    clock = _FakeClock(0.0)
+    handle = _FakeHandle([_chunk(0, end=0)], clock=clock)
+    transport = CefpycoTransport(handle, _StubEngine(), clock=clock)
+    transport.start_fetch(_BODY, chunk_lifetime_ms=2000, window=8)
+    assert _poll_until_fetch_done(transport) == (True, 2)
+    assert _sent_chunks(handle) == [0]
+
+
+def test_a_chunk_asked_for_past_the_end_does_not_fail_the_fetch():
+    """Its deadline is forgotten when the end arrives, while a real missing chunk's still counts."""
+    clock = _FakeClock(0.0)
+    # Chunks 1, 2, 3 go out at 0.1; chunk 1, the end, arrives at 0.2.
+    handle = _FakeHandle([_chunk(0), _chunk(1, end=1)], clock=clock, step_s=0.1)
+    transport = CefpycoTransport(handle, _StubEngine(), clock=clock)
+    transport.start_fetch(_BODY, chunk_lifetime_ms=300, window=3)
+    assert _poll_until_fetch_done(transport) == (True, 4)
+
+
+def test_a_failed_resume_fetch_waits_for_its_other_chunks_then_resumes_with_the_missing_one():
+    """After chunk 1 expires nothing new is asked for, chunk 2 still counts, and the next
+    resume fetch asks for chunk 1 before going on."""
+    clock = _FakeClock(0.0)
+    # 0.2: chunk 0, so 1 and 2 go out. 0.4: chunk 2, so 3 goes out. 1 is found expired at 0.8;
+    # 3 arrives on the receive that crosses its own deadline, and still counts.
+    handle = _FakeHandle([_chunk(0), _chunk(2), _FakePacket(), _FakePacket(), _chunk(3)], clock=clock, step_s=0.2)
+    transport = CefpycoTransport(handle, _StubEngine(), clock=clock)
+    transport.start_fetch(_BODY, chunk_lifetime_ms=500, window=2, resume=True)
+    assert _poll_until_fetch_done(transport) == (False, 6)
+    assert _sent_chunks(handle) == [0, 1, 2, 3]
+    handle.packets.extend([_chunk(1), _chunk(4, end=4)])
+    transport.start_fetch(_BODY, chunk_lifetime_ms=500, window=2, resume=True)
+    assert _poll_until_fetch_done(transport) == (True, 10)
+    assert _sent_chunks(handle) == [0, 1, 2, 3, 1, 4, 5]
+
+
+def test_a_fetch_without_resume_starts_over():
+    """A probe's fetch times a whole retrieval, so it must not pick up an earlier one's chunks."""
+    clock = _FakeClock(0.0)
+    handle = _FakeHandle([_chunk(0)], clock=clock, step_s=0.2)
+    transport = CefpycoTransport(handle, _StubEngine(), clock=clock)
+    transport.start_fetch(_BODY, chunk_lifetime_ms=500)
+    assert _poll_until_fetch_done(transport) == (False, 2)
+    transport.start_fetch(_BODY, chunk_lifetime_ms=500)
+    assert _sent_chunks(handle) == [0, 1, 0]

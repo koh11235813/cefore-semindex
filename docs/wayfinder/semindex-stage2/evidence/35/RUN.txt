@@ -1,0 +1,38 @@
+evidence/35 commands and run log. Run from /home/lab_shared on mininet-debian.
+
+W=/home/lab_shared/wt/semindex-ev35run   (detached at the commit that adds this file, clean)
+  git -C /home/lab_shared/cefore-semindex worktree add --detach $W <commit>
+  main35.sh refuses unless W's src equals SRC_COMMIT and the tree is clean. ReCefore stays at a54da93.
+E=$W/docs/wayfinder/semindex-stage2/evidence
+PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
+
+0. Dry run (no root):
+  bash $E/35/main35.sh --print smoke | grep -c evalrun            -> 3
+  bash $E/35/main35.sh --print window | grep -c evalrun           -> 24
+  WINDOW=4 bash $E/35/main35.sh --print sweep | grep -c evalrun   -> 360
+
+1. Smoke (about 8 min):
+  sudo env W=$W bash $E/35/main35.sh smoke >> /home/lab_shared/ev35-smoke.log 2>&1
+  $PY -B $E/35/check35.py /home/lab_shared/ev35-smoke             -> every line ok, exit 0
+
+2. Window pilot (about 65 min), under setsid nohup:
+  sudo setsid nohup env W=$W bash $E/35/main35.sh window >> /home/lab_shared/ev35-window.log 2>&1 &
+  $PY -B $E/34/stalls34.py /home/lab_shared/ev35-window/_share    -> prints nothing, exit 0
+  ST="$(bash $E/35/main35.sh --print window | grep -o "'s35[a-z0-9]*'" | tr -d "'" | sort -u)"
+  PYTHONPATH=$W/src $PY -B $E/29/query_ana.py --store /home/lab_shared/ev35-window --stages $ST \
+    --p 0.2 --seeds 71-72 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev35-window-ana
+  $PY -B $E/35/pick35.py /home/lab_shared/ev35-window-ana/records.csv   -> WINDOW=<n>
+
+3. Sweep (360 runs, about 16 h), under setsid nohup, with that WINDOW:
+  sudo setsid nohup env W=$W WINDOW=<n> bash $E/35/main35.sh sweep >> /home/lab_shared/ev35-sweep.log 2>&1 &
+
+   Result: smoke 3/3 and pilot 24/24 valid, 0 redone, WINDOW=8 (5, 6, 7 bodies for 1, 4, 8). Sweep started
+   2026-12-27 03:15 JST at 25c9ec9, worktree wt/semindex-ev35size (the name above was taken).
+
+4. Scoring (ana35.py from the commit that adds spec.md's 2026-12-27 section, not from 25c9ec9):
+  $PY -B $E/34/stalls34.py /home/lab_shared/ev35-runs/_share      -> move away and redo what it prints
+  ST="$(WINDOW=<n> bash $E/35/main35.sh --print sweep | grep -o "'s35[a-z0-9]*'" | tr -d "'" | sort -u)"
+  PYTHONPATH=$W/src $PY -B $E/29/query_ana.py --store /home/lab_shared/ev35-runs --stages $ST \
+    --p 0.2 --seeds 261-280 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev35-ana
+  $PY -B $E/35/ana35.py --store /home/lab_shared/ev35-runs --records /home/lab_shared/ev35-ana/records.csv \
+    --share-dir /home/lab_shared/ev35-runs/_share --out /home/lab_shared/ev35-ana/out | tee /home/lab_shared/ev35-ana/ana35.out

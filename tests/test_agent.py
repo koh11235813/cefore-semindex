@@ -3025,3 +3025,34 @@ def test_a_record_stored_from_a_snapshot_page_matches_the_query_too(tmp_path: Pa
     assert [(e["origin"], e["seq"]) for e in lines if e["event"] == "query_match"] == [("h0", 1)]
     fetch = next(e for e in lines if e["event"] == "body_fetch")
     assert (fetch["success"], fetch["bytes"]) == (True, 5)
+
+
+def test_a_body_fetch_asks_for_a_window_of_chunks_and_its_retry_only_for_the_missing_ones(tmp_path: Path):
+    """The config's body_chunk_window reaches the query's fetch, and attempt 2 carries on from
+    the chunks attempt 1 held, its bytes counting the whole body."""
+    clock = _FakeClock(0.0)
+    name = "ccnx:/content/h0/r1"
+    handle = _FakeHandle([_record_packet("h0", 1, "zone1", name)], clock=clock)
+    real_send = handle.send_interest
+    asked: list[int] = []
+
+    def send_interest(interest_name: str, chunk_num: int, lifetime: int) -> None:
+        """Serve a 4-chunk body, losing chunk 2 the first time it is asked for."""
+        real_send(interest_name, chunk_num, lifetime)
+        if interest_name != name:
+            return
+        asked.append(chunk_num)
+        if chunk_num > 3 or (chunk_num == 2 and asked.count(2) == 1):
+            return
+        end = 3 if chunk_num == 3 else None
+        handle.packets.append(
+            _FakePacket(is_data=True, name=name, payload=b"x" * 10, chunk_num=chunk_num, end_chunk_num=end)
+        )
+
+    handle.send_interest = send_interest
+    config = _query_config(tmp_path, body_chunk_window=2)
+    agent = build_agent(config, handle, clock=clock)
+    lines = _step_until(agent, config, lambda ev: sum(e["event"] == "body_fetch" for e in ev) == 2)
+    fetches = [(e["attempt"], e["success"], e["bytes"]) for e in lines if e["event"] == "body_fetch"]
+    assert fetches == [(1, False, 30), (2, True, 40)]
+    assert asked == [0, 1, 2, 3, 2]

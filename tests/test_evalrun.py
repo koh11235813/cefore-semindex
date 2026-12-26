@@ -2469,7 +2469,8 @@ def test_build_meta_records_body_and_query_settings_only_when_given():
     assert meta(body_bytes=64) == {**plain, "body_bytes": 64}
     assert meta(query_filter={"zone": "zone1"}) == {**plain, "query_filter": {"zone": "zone1"}, "query_host": 4}
     assert meta(query_filter={}, query_host=3) == {**plain, "query_filter": {}, "query_host": 3}
-    assert not {"body_bytes", "query_filter", "query_host"} & set(plain)
+    assert meta(body_chunk_window=4, probes=False) == {**plain, "body_chunk_window": 4, "probes": False}
+    assert not {"body_bytes", "query_filter", "query_host", "body_chunk_window", "probes"} & set(plain)
 
 
 def test_main_passes_body_and_query_settings_to_run_all(tmp_path: Path, monkeypatch):
@@ -2690,3 +2691,23 @@ def test_run_all_passes_disconnect_down_to_every_run_one(tmp_path: Path, monkeyp
         disconnect_down=down,
     )
     assert seen == [down, down]
+
+
+def test_main_passes_the_chunk_window_and_no_probes_to_every_run_one(tmp_path: Path, monkeypatch):
+    """--body-chunk-window and --no-probes reach every run_one; without them the defaults do."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    seen: list = []
+
+    def fake_run_one(p, seed, *args, **kwargs):
+        seen.append((kwargs["body_chunk_window"], kwargs["probes"]))
+        return evalrun.RunOutcome(p=p, seed=seed, status="skipped")
+
+    monkeypatch.setattr(evalrun, "run_one", fake_run_one)
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    base = ["--stage", "s7", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+            str(tmp_path / "recefore"), "--staging", str(staging_parent), "--allow-dirty", "--body-bytes", "4096",
+            "--query-filter", '{"zone": "zone1"}']  # fmt: skip
+    evalrun.main(base + ["--body-chunk-window", "4", "--no-probes"])
+    evalrun.main(base)
+    assert seen == [(4, False), (None, True)]
