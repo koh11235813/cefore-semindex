@@ -183,6 +183,27 @@ class Store:
         ).fetchone()
         return row[0] if row is not None else None
 
+    def records_after(self, after: tuple[str, int] | None, limit: int) -> list[tuple[str, int, bytes]]:
+        """Up to `limit` held records strictly after `after` in (origin, seq) order, as (origin, seq, payload).
+
+        `after` None starts from the first record. A position, not an offset,
+        so a caller paging through the store while records are still being
+        appended neither skips nor repeats one: a record inserted behind the
+        position is simply not reached, one inserted ahead of it is.
+        """
+        if after is None:
+            rows = self._conn.execute(
+                "SELECT origin, seq, payload FROM records ORDER BY origin, seq LIMIT ?", (limit,)
+            ).fetchall()
+        else:
+            origin, seq = after
+            rows = self._conn.execute(
+                "SELECT origin, seq, payload FROM records WHERE origin > ? OR (origin = ? AND seq > ?) "
+                "ORDER BY origin, seq LIMIT ?",
+                (origin, origin, seq, limit),
+            ).fetchall()
+        return [(origin, seq, payload) for origin, seq, payload in rows]
+
     def query_by_attrs(
         self,
         *,

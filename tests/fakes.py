@@ -93,6 +93,8 @@ class FakeNetwork:
             return
         if isinstance(parsed, names.StateName):
             requester_engine.on_state(holder, response.payload, now, poll_epoch_ms=parsed.epoch_ms)
+        elif isinstance(parsed, names.SnapshotName):
+            requester_engine.on_snapshot_page(item.name, response.payload, now)
         else:
             requester_engine.on_record(item.name, response.payload, now)
 

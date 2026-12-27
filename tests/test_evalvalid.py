@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from semindex import evalgen
+from semindex import evalgen, gen
 from semindex.evalvalid import ValidityUsageError, validate
 
 # A fixed epoch base (ms) standing in for the one real t0_ms every agent in
@@ -575,6 +575,148 @@ def test_validate_flags_an_unexpected_link_event_row(tmp_path: Path):
     rows = [_put_row(raw["publisher"]["uri"])] + [_link_row(event) for event in raw["events"]] + [_link_row(extra)]
     _write_results(run_dir, rows)
     assert validate(str(run_dir))["flags"] == ["unexpected_link_event:link_down:0-1:at999"]
+
+
+# -- bw_set events ---------------------------------------------------------------
+
+
+def _bw_row(event: dict, *, success: bool = True, actual_at: float | None = None) -> dict:
+    """One results.json row for a bw_set, shaped like ReCefore's scheduler records it."""
+    row = _link_row(event, success=success, actual_at=actual_at)
+    row["event"]["bandwidth"] = event["bandwidth"]
+    return row
+
+
+def _build_bw_run(tmp_path: Path, *, bw_rows) -> tuple[Path, dict]:
+    """A happy run regenerated with --bw-mbps, whose results.json carries `bw_rows(bw_events)` for the bw_set events."""
+    run_dir, _raw = _build_happy_run(tmp_path)
+    raw = evalgen.build_experiment(0.2, 7, "s1", str(run_dir), bw_mbps=10.0)
+    (run_dir / f"{raw['name']}.experiment.json").write_text(json.dumps(raw), encoding="utf-8")
+    bw_events = [e for e in raw["events"] if e["type"] == "bw_set"]
+    link_events = [e for e in raw["events"] if e["type"] != "bw_set"]
+    rows = [_put_row(raw["publisher"]["uri"])] + bw_rows(bw_events) + [_link_row(e) for e in link_events]
+    _write_results(run_dir, rows)
+    return run_dir, raw
+
+
+def test_validate_accepts_a_run_whose_bw_set_rows_all_succeeded(tmp_path: Path):
+    """bw_set events are not link events: successful rows give no flag, even 1.5 s late."""
+    run_dir, _raw = _build_bw_run(tmp_path, bw_rows=lambda evs: [_bw_row(e, actual_at=1.5) for e in evs])
+    assert validate(str(run_dir))["flags"] == []
+
+
+def test_validate_flags_a_failed_bw_set_row(tmp_path: Path):
+    """A bw_set whose row reports success=False is flagged by its link and time."""
+    run_dir, _raw = _build_bw_run(
+        tmp_path, bw_rows=lambda evs: [_bw_row(e, success=(e["nodes"] != [2, 3])) for e in evs]
+    )
+    assert validate(str(run_dir))["flags"] == ["bw_set_failed:2-3:at0"]
+
+
+@pytest.mark.parametrize(
+    "actual_at, flags",
+    [
+        (9.99, []),
+        (evalgen.WINDOW_START_S, ["bw_set_late:1-2:at0"]),
+        (None, ["bw_set_late:1-2:at0"]),
+    ],
+)
+def test_validate_flags_a_bw_set_that_landed_after_the_window_opened(tmp_path: Path, actual_at, flags):
+    """A successful bw_set that fired at or after the window start, or at no recorded time,
+    left part of the window unlimited, and is flagged by its link and time."""
+
+    def rows(evs: list[dict]) -> list[dict]:
+        """Every bw_set on time but 1-2's, which lands at `actual_at` or carries none at all."""
+        out = [_bw_row(e, actual_at=0.2) for e in evs]
+        late = next(row for row in out if row["event"]["nodes"] == [1, 2])
+        late["actual_at"] = actual_at
+        return out
+
+    run_dir, _raw = _build_bw_run(tmp_path, bw_rows=rows)
+    assert validate(str(run_dir))["flags"] == flags
+
+
+def test_validate_flags_a_bw_set_with_no_row(tmp_path: Path):
+    """A scheduled bw_set with no results.json row at all is flagged the same way."""
+    run_dir, _raw = _build_bw_run(tmp_path, bw_rows=lambda evs: [_bw_row(e) for e in evs[1:]])
+    assert validate(str(run_dir))["flags"] == ["bw_set_failed:0-1:at0"]
+
+
+# -- per-record body puts (body_bytes, 2026-12-08) ---------------------------------
+
+
+def _build_body_run(tmp_path: Path, *, put_rows) -> tuple[Path, dict]:
+    """A happy run regenerated with --body-bytes; h0's body_puts.jsonl holds `put_rows(uris)`,
+    or is not written at all when `put_rows` is None."""
+    run_dir, _raw = _build_happy_run(tmp_path)
+    raw = evalgen.build_experiment(0.2, 7, "s1", str(run_dir), body_bytes=64)
+    (run_dir / f"{raw['name']}.experiment.json").write_text(json.dumps(raw), encoding="utf-8")
+    if put_rows is not None:
+        uris = [f"ccnx:/content/h0/r{seq}" for seq in range(1, len(raw["schedule"]["0"]) + 1)]
+        path = run_dir / "debug" / "node_dirs" / "h0" / "semindex" / "body_puts.jsonl"
+        path.write_text("".join(json.dumps(row) + "\n" for row in put_rows(uris)), encoding="utf-8")
+    return run_dir, raw
+
+
+def _body_put_row(uri: str, exit_code: int | None = 0) -> dict:
+    """One body_puts.jsonl line, shaped as semindex.bodypub writes it."""
+    return {"event": "body_put", "uri": uri, "at_s": 13.0, "started_ms": 1, "exit_code": exit_code,
+            "success": exit_code == 0}
+
+
+def test_validate_accepts_a_body_run_whose_puts_all_succeeded(tmp_path: Path):
+    """Every scheduled body has a successful line: no flag; a failed attempt beside a later
+    success for the same body does not flag it either."""
+    run_dir, _raw = _build_body_run(
+        tmp_path, put_rows=lambda uris: [_body_put_row(uris[0], 1)] + [_body_put_row(u) for u in uris]
+    )
+    assert validate(str(run_dir))["flags"] == []
+
+
+def test_validate_flags_each_body_put_that_failed_or_has_no_line(tmp_path: Path):
+    """A body whose only line failed, and one with no line at all, are each flagged by seq."""
+    run_dir, _raw = _build_body_run(
+        tmp_path, put_rows=lambda uris: [_body_put_row(uris[1], 1)] + [_body_put_row(u) for u in uris[3:]]
+    )
+    assert validate(str(run_dir))["flags"] == ["body_put_failed:1", "body_put_failed:2", "body_put_failed:3"]
+
+
+def _h0_at_s_by_seq() -> dict[int, float]:
+    """seq -> at_s of h0's records in `_build_body_run`'s experiment, by the generator's own rule."""
+    at_s = [e["at_s"] for e in evalgen.build_experiment(0.2, 7, "s1", "/unused", body_bytes=64)["schedule"]["0"]]
+    return dict(zip(gen.creation_seqs(at_s), at_s))
+
+
+def _timed_put_row(uri: str, seq: int, late_s: float) -> dict:
+    """A successful body_puts.jsonl line for `seq` whose cefputfile started `late_s` past its record's time."""
+    return {**_body_put_row(uri), "started_ms": _ts_ms(_h0_at_s_by_seq()[seq] + late_s)}
+
+
+def test_validate_flags_a_body_put_that_started_past_the_schedule_slack(tmp_path: Path):
+    """A put started 1.6 s past its record's time is flagged by seq; 1.4 s is inside the slack,
+    and a late retry beside an earlier success is judged on the earlier one."""
+    run_dir, _raw = _build_body_run(
+        tmp_path,
+        put_rows=lambda uris: [
+            _timed_put_row(uri, seq, 1.6 if seq == 2 else 1.4) for seq, uri in enumerate(uris, start=1)
+        ]
+        + [_timed_put_row(uris[0], 1, 20.0)],
+    )
+    assert validate(str(run_dir))["flags"] == ["body_put_late:2"]
+
+
+def test_validate_flags_a_missing_body_puts_file_once(tmp_path: Path):
+    """No body_puts.jsonl at all is one flag for the publisher, not one per body."""
+    run_dir, _raw = _build_body_run(tmp_path, put_rows=None)
+    assert validate(str(run_dir))["flags"] == ["body_puts_unreadable:h0"]
+
+
+def test_validate_ignores_body_puts_in_a_run_without_body_bytes(tmp_path: Path):
+    """Without body_bytes the check does not run: a stray failed line flags nothing."""
+    run_dir, _raw = _build_happy_run(tmp_path)
+    path = run_dir / "debug" / "node_dirs" / "h0" / "semindex" / "body_puts.jsonl"
+    path.write_text(json.dumps(_body_put_row("ccnx:/content/h0/r1", 1)) + "\n", encoding="utf-8")
+    assert validate(str(run_dir))["flags"] == []
 
 
 # -- tracebacks -----------------------------------------------------------------

@@ -11,6 +11,7 @@ them out.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import random
@@ -1406,6 +1407,91 @@ def test_main_passes_a_disconnect_duration_to_run_all_and_none_when_not_given(tm
     assert seen["disconnect_duration_s"] is None
 
 
+def test_build_meta_records_bw_mbps_only_when_given():
+    """The rate is in meta.json when given and absent otherwise, so a run without it keeps
+    the keys every earlier run's meta.json has."""
+
+    def meta(**kwargs):
+        return evalrun._build_meta(
+            p=0.2,
+            seed=1,
+            stage="s7",
+            k=1,
+            state_poll_interval_choices_s=None,
+            state_poll_choice_jitter_frac=None,
+            max_in_flight_per_neighbor=None,
+            store_synchronous=None,
+            state_poll_policy=None,
+            disconnect_duration_s=None,
+            recefore="/nonexistent/recefore",
+            recefore_rc=0,
+            start_s=0.0,
+            end_s=1.0,
+            verdict={"valid": True, "flags": [], "metrics": {}},
+            capture_subprocess=_fake_capture_subprocess,
+            **kwargs,
+        )
+
+    assert meta(bw_mbps=2.5)["bw_mbps"] == 2.5
+    assert "bw_mbps" not in meta()
+    assert "bw_mbps" not in meta(bw_mbps=None)
+
+
+def test_main_passes_bw_mbps_to_run_all_and_none_when_not_given(tmp_path: Path, monkeypatch):
+    """--bw-mbps X reaches run_all as a float; without it, None."""
+    seen: dict = {}
+    monkeypatch.setattr(evalrun, "run_all", lambda *a, **kw: seen.update(kw) or [])
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    base = ["--stage", "s7", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+            str(tmp_path / "recefore"), "--staging", str(staging_parent)]
+    assert evalrun.main(base + ["--bw-mbps", "10"]) == 0
+    assert seen["bw_mbps"] == 10.0
+    seen.clear()
+    assert evalrun.main(base) == 0
+    assert seen["bw_mbps"] is None
+
+
+def test_run_all_passes_bw_mbps_to_every_run_one(tmp_path: Path, monkeypatch):
+    """run_all hands the rate to each (p, seed) run unchanged."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    seen: list = []
+
+    def fake_run_one(p, seed, *args, **kwargs):
+        seen.append(kwargs["bw_mbps"])
+        return evalrun.RunOutcome(p=p, seed=seed, status="skipped")
+
+    monkeypatch.setattr(evalrun, "run_one", fake_run_one)
+    evalrun.run_all(
+        [0.0, 0.2],
+        [1],
+        "s7",
+        str(tmp_path / "store"),
+        str(tmp_path / "recefore"),
+        str(tmp_path / "staging"),
+        capture_subprocess=_fake_capture_subprocess,
+        out=io.StringIO(),
+        bw_mbps=2.5,
+    )
+    assert seen == [2.5, 2.5]
+
+
+def test_main_refuses_a_zero_bw_mbps_before_any_run(tmp_path: Path, monkeypatch, capsys):
+    """--bw-mbps 0 is refused once, up front (exit 2), and no run is attempted."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    calls: list = []
+    monkeypatch.setattr(evalrun, "run_one", lambda *a, **kw: calls.append(a))
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    rc = evalrun.main(
+        ["--stage", "s7", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+         str(tmp_path / "recefore"), "--staging", str(staging_parent), "--bw-mbps", "0"]
+    )
+    assert rc == 2
+    assert calls == []
+    assert capsys.readouterr().err == "semindex.evalrun: bw_mbps must be a finite number >= 0.001 and <= 1000\n"
+
+
 @pytest.mark.parametrize(
     ("ps", "duration", "message"),
     [
@@ -2263,3 +2349,344 @@ def test_run_all_hands_every_run_the_poll_decider(tmp_path: Path, monkeypatch, c
 
     assert capsys.readouterr().out == "p=0.4 seed=1 status=skipped\np=0.4 seed=2 status=skipped\n"
     assert [call["state_poll_decider"] for call in calls] == [_DECIDER, _DECIDER]
+
+
+def test_build_meta_records_sync_mode_only_when_full():
+    """meta.json says "full" for a full-mode run and has no key otherwise, so a diff run keeps
+    the keys every earlier run's meta.json has."""
+
+    def meta(**kwargs):
+        return evalrun._build_meta(
+            p=0.2,
+            seed=1,
+            stage="s8",
+            k=1,
+            state_poll_interval_choices_s=None,
+            state_poll_choice_jitter_frac=None,
+            max_in_flight_per_neighbor=None,
+            store_synchronous=None,
+            state_poll_policy=None,
+            disconnect_duration_s=None,
+            recefore="/nonexistent/recefore",
+            recefore_rc=0,
+            start_s=0.0,
+            end_s=1.0,
+            verdict={"valid": True, "flags": [], "metrics": {}},
+            capture_subprocess=_fake_capture_subprocess,
+            **kwargs,
+        )
+
+    assert meta(sync_mode="full")["sync_mode"] == "full"
+    assert "sync_mode" not in meta()
+    assert "sync_mode" not in meta(sync_mode="diff")
+
+
+def test_main_passes_sync_mode_to_run_all_and_none_when_not_given(tmp_path: Path, monkeypatch):
+    """--sync-mode full reaches run_all; without it, None."""
+    seen: dict = {}
+    monkeypatch.setattr(evalrun, "run_all", lambda *a, **kw: seen.update(kw) or [])
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    base = ["--stage", "s8", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+            str(tmp_path / "recefore"), "--staging", str(staging_parent)]
+    assert evalrun.main(base + ["--sync-mode", "full"]) == 0
+    assert seen["sync_mode"] == "full"
+    seen.clear()
+    assert evalrun.main(base) == 0
+    assert seen["sync_mode"] is None
+
+
+def test_run_all_passes_sync_mode_to_every_run_one(tmp_path: Path, monkeypatch):
+    """run_all hands the mode to each (p, seed) run unchanged."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    seen: list = []
+
+    def fake_run_one(p, seed, *args, **kwargs):
+        seen.append(kwargs["sync_mode"])
+        return evalrun.RunOutcome(p=p, seed=seed, status="skipped")
+
+    monkeypatch.setattr(evalrun, "run_one", fake_run_one)
+    evalrun.run_all(
+        [0.0, 0.2],
+        [1],
+        "s8",
+        str(tmp_path / "store"),
+        str(tmp_path / "recefore"),
+        str(tmp_path / "staging"),
+        capture_subprocess=_fake_capture_subprocess,
+        out=io.StringIO(),
+        sync_mode="full",
+    )
+    assert seen == ["full", "full"]
+
+
+def test_main_refuses_full_sync_mode_beside_a_poll_rule_before_any_run(tmp_path: Path, monkeypatch, capsys):
+    """Full mode beside a mode that re-decides on a state reply is refused once, up front (exit 2)."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    calls: list = []
+    monkeypatch.setattr(evalrun, "run_one", lambda *a, **kw: calls.append(a))
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    rule = '{"i_min_s": 1.0, "factor": 2, "i_max_s": 4.0, "jitter_frac": 0.1, "on_timeout": "keep"}'
+    rc = evalrun.main(
+        ["--stage", "s8", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+         str(tmp_path / "recefore"), "--staging", str(staging_parent), "--sync-mode", "full", "--poll-rule", rule]
+    )
+    assert rc == 2
+    assert calls == []
+    assert capsys.readouterr().err == "semindex.evalrun: sync_mode full cannot be combined with state_poll_rule\n"
+
+
+# -- per-record bodies and the query (2026-12-08) --
+
+
+def test_build_meta_records_body_and_query_settings_only_when_given():
+    """body_bytes, query_filter and the resolved query_host are in meta.json when given and
+    absent otherwise, so a run without them keeps the keys every earlier meta.json has."""
+
+    def meta(**kwargs):
+        return evalrun._build_meta(
+            p=0.2,
+            seed=1,
+            stage="s7",
+            k=1,
+            state_poll_interval_choices_s=None,
+            state_poll_choice_jitter_frac=None,
+            max_in_flight_per_neighbor=None,
+            store_synchronous=None,
+            state_poll_policy=None,
+            disconnect_duration_s=None,
+            recefore="/nonexistent/recefore",
+            recefore_rc=0,
+            start_s=0.0,
+            end_s=1.0,
+            verdict={"valid": True, "flags": [], "metrics": {}},
+            capture_subprocess=_fake_capture_subprocess,
+            **kwargs,
+        )
+
+    plain = meta()
+    assert meta(body_bytes=64) == {**plain, "body_bytes": 64}
+    assert meta(query_filter={"zone": "zone1"}) == {**plain, "query_filter": {"zone": "zone1"}, "query_host": 4}
+    assert meta(query_filter={}, query_host=3) == {**plain, "query_filter": {}, "query_host": 3}
+    assert not {"body_bytes", "query_filter", "query_host"} & set(plain)
+
+
+def test_main_passes_body_and_query_settings_to_run_all(tmp_path: Path, monkeypatch):
+    """The three flags reach run_all (the filter parsed from JSON); without them, None."""
+    seen: dict = {}
+    monkeypatch.setattr(evalrun, "run_all", lambda *a, **kw: seen.update(kw) or [])
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    base = ["--stage", "s7", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+            str(tmp_path / "recefore"), "--staging", str(staging_parent)]
+    assert evalrun.main(base + ["--body-bytes", "64", "--query-filter", '{"zone": "zone1"}', "--query-host", "3"]) == 0
+    assert (seen["body_bytes"], seen["query_filter"], seen["query_host"]) == (64, {"zone": "zone1"}, 3)
+    seen.clear()
+    assert evalrun.main(base) == 0
+    assert (seen["body_bytes"], seen["query_filter"], seen["query_host"]) == (None, None, None)
+
+
+def test_run_all_passes_body_and_query_settings_to_every_run_one(tmp_path: Path, monkeypatch):
+    """run_all hands the three settings to each (p, seed) run unchanged."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    seen: list = []
+
+    def fake_run_one(p, seed, *args, **kwargs):
+        seen.append((kwargs["body_bytes"], kwargs["query_filter"], kwargs["query_host"]))
+        return evalrun.RunOutcome(p=p, seed=seed, status="skipped")
+
+    monkeypatch.setattr(evalrun, "run_one", fake_run_one)
+    evalrun.run_all(
+        [0.0, 0.2],
+        [1],
+        "s7",
+        str(tmp_path / "store"),
+        str(tmp_path / "recefore"),
+        str(tmp_path / "staging"),
+        capture_subprocess=_fake_capture_subprocess,
+        out=io.StringIO(),
+        body_bytes=64,
+        query_filter={"zone": "zone1"},
+    )
+    assert seen == [(64, {"zone": "zone1"}, None), (64, {"zone": "zone1"}, None)]
+
+
+def test_main_refuses_a_query_host_without_a_filter_before_any_run(tmp_path: Path, monkeypatch, capsys):
+    """--query-host alone is refused once, up front (exit 2), and no run is attempted."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    calls: list = []
+    monkeypatch.setattr(evalrun, "run_one", lambda *a, **kw: calls.append(a))
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    rc = evalrun.main(
+        ["--stage", "s7", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+         str(tmp_path / "recefore"), "--staging", str(staging_parent), "--query-host", "4"]
+    )
+    assert rc == 2
+    assert calls == []
+    assert capsys.readouterr().err == "semindex.evalrun: query_host requires query_filter\n"
+
+
+def test_copy_run_outputs_keeps_the_publishers_body_puts_and_nothing_else_new(tmp_path: Path):
+    """body_puts.jsonl is copied beside events.jsonl when ReCefore's node dir has it; the key
+    files next to it are still never copied, and a node without it gets none."""
+    recefore_run_dir = tmp_path / "recefore_run"
+    for node in ("h0", "h1"):
+        semindex_dir = recefore_run_dir / "debug" / "node_dirs" / node / "semindex"
+        semindex_dir.mkdir(parents=True)
+        (semindex_dir / "events.jsonl").write_text("{}\n")
+        (semindex_dir.parent / "default-private-key").write_text("not-a-real-key\n")
+    (recefore_run_dir / "debug" / "node_dirs" / "h0" / "semindex" / "body_puts.jsonl").write_text('{"event": "body_put"}\n')
+    store_run_dir = tmp_path / "store_run"
+    store_run_dir.mkdir()
+    evalrun._copy_run_outputs(str(tmp_path), str(recefore_run_dir), str(store_run_dir), [])
+
+    stored = sorted(str(p.relative_to(store_run_dir)) for p in store_run_dir.rglob("*") if p.is_file())
+    assert stored == [
+        "debug/node_dirs/h0/semindex/body_puts.jsonl",
+        "debug/node_dirs/h0/semindex/events.jsonl",
+        "debug/node_dirs/h1/semindex/events.jsonl",
+    ]
+    assert (store_run_dir / "debug/node_dirs/h0/semindex/body_puts.jsonl").read_text() == '{"event": "body_put"}\n'
+
+
+# -- down-length families (--disconnect-down, evidence/32, 2026-12-19) --
+
+
+def test_build_meta_records_disconnect_down_only_when_given():
+    """The family spec is in meta.json as given when set and absent otherwise, so a run
+    without it keeps the keys every earlier run's meta.json has."""
+
+    def meta(**kwargs):
+        return evalrun._build_meta(
+            p=0.2,
+            seed=1,
+            stage="s7",
+            k=1,
+            state_poll_interval_choices_s=None,
+            state_poll_choice_jitter_frac=None,
+            max_in_flight_per_neighbor=None,
+            store_synchronous=None,
+            state_poll_policy=None,
+            disconnect_duration_s=None,
+            recefore="/nonexistent/recefore",
+            recefore_rc=0,
+            start_s=0.0,
+            end_s=1.0,
+            verdict={"valid": True, "flags": [], "metrics": {}},
+            capture_subprocess=_fake_capture_subprocess,
+            **kwargs,
+        )
+
+    down = {"family": "lognormal", "mean_s": 10.0, "sigma": 1.5}
+    assert meta(disconnect_down=down)["disconnect_down"] == down
+    assert "disconnect_down" not in meta()
+
+
+def test_run_one_generates_with_and_records_a_down_length_family(tmp_path: Path, monkeypatch):
+    """A family spec reaches the generated run (the stored experiment's events are that
+    family's) and meta.json as given; the fake run's results, built from those events,
+    still validate."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    monkeypatch.delenv("SUDO_GID", raising=False)
+    store = tmp_path / "store"
+    staging_root = tmp_path / "staging"
+    staging_root.mkdir()
+    recefore = tmp_path / "recefore"
+    recefore.mkdir()
+    down = {"family": "lognormal", "mean_s": 10.0, "sigma": 1.5}
+
+    evalrun.run_one(
+        0.4,
+        3,
+        "s6",
+        str(store),
+        str(recefore),
+        str(staging_root),
+        run_subprocess=make_fake_run_subprocess(),
+        capture_subprocess=_fake_capture_subprocess,
+        k=4,
+        state_poll_policy=_SHORTEN,
+        disconnect_down=down,
+    )
+
+    run_dir = store / "s6" / "p0.4" / "3"
+    meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    assert meta["disconnect_down"] == down
+    assert meta["disconnect_duration_s"] is None
+    assert meta["validity"]["valid"] is True
+    experiment = json.loads((run_dir / "s6_p040_seed3.experiment.json").read_text(encoding="utf-8"))
+    assert experiment["events"] == evalgen.build_experiment(0.4, 3, "s6", "/out", disconnect_down=down)["events"]
+
+
+def test_main_passes_disconnect_down_to_run_all_and_none_when_not_given(tmp_path: Path, monkeypatch):
+    """The three flags reach run_all as the spec dict; without them, None."""
+    seen: dict = {}
+    monkeypatch.setattr(evalrun, "run_all", lambda *a, **kw: seen.update(kw) or [])
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    base = ["--stage", "s7", "--p", "0.2", "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+            str(tmp_path / "recefore"), "--staging", str(staging_parent)]
+    flags = ["--disconnect-down", "lognormal", "--disconnect-mean-s", "10", "--disconnect-lognormal-sigma", "1.5"]
+    assert evalrun.main(base + flags) == 0
+    assert seen["disconnect_down"] == {"family": "lognormal", "mean_s": 10.0, "sigma": 1.5}
+    assert seen["disconnect_duration_s"] is None
+    seen.clear()
+    assert evalrun.main(base) == 0
+    assert seen["disconnect_down"] is None
+
+
+@pytest.mark.parametrize(
+    ("ps", "extra", "message"),
+    [
+        (["0.2", "1"], ["--disconnect-down", "exponential", "--disconnect-mean-s", "10"],
+         "p must be < 1 with disconnect_down (the down-time fraction), got 1.0"),
+        (["0.2"], ["--disconnect-down", "exponential", "--disconnect-mean-s", "10", "--disconnect-duration-s", "8", "12"],
+         "disconnect_down cannot be combined with disconnect_duration_s"),
+        (["0.2"], ["--disconnect-down", "exponential", "--disconnect-mean-s", "0"],
+         "disconnect_down mean_s must be a finite number > 0, got 0.0"),
+        (["0.2"], ["--disconnect-lognormal-sigma", "1.5"],
+         "--disconnect-mean-s and --disconnect-lognormal-sigma need --disconnect-down"),
+    ],
+)  # fmt: skip
+def test_main_refuses_bad_family_flags_before_any_run(tmp_path: Path, monkeypatch, capsys, ps, extra, message):
+    """A bad family spec, one combined with the range, or p >= 1 anywhere in the grid is
+    refused once, up front (exit 2), with the exact diagnostic, and no run is attempted."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    calls: list = []
+    monkeypatch.setattr(evalrun, "run_one", lambda *a, **kw: calls.append(a))
+    staging_parent = tmp_path / "staging"
+    staging_parent.mkdir()
+    rc = evalrun.main(
+        ["--stage", "s6", "--p", *ps, "--seeds", "1", "--store", str(tmp_path / "store"), "--recefore",
+         str(tmp_path / "recefore"), "--staging", str(staging_parent), *extra]
+    )
+    assert rc == 2
+    assert calls == []
+    assert capsys.readouterr().err == f"semindex.evalrun: {message}\n"
+
+
+def test_run_all_passes_disconnect_down_to_every_run_one(tmp_path: Path, monkeypatch):
+    """Every run of the sweep gets the same family spec."""
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    seen: list = []
+
+    def fake_run_one(p, seed, *args, **kwargs):
+        seen.append(kwargs["disconnect_down"])
+        return evalrun.RunOutcome(p=p, seed=seed, status="skipped")
+
+    monkeypatch.setattr(evalrun, "run_one", fake_run_one)
+    down = {"family": "exponential", "mean_s": 20.0}
+    evalrun.run_all(
+        [0.2],
+        [1, 2],
+        "s7",
+        str(tmp_path / "store"),
+        str(tmp_path / "recefore"),
+        str(tmp_path / "staging"),
+        capture_subprocess=_fake_capture_subprocess,
+        out=io.StringIO(),
+        disconnect_down=down,
+    )
+    assert seen == [down, down]

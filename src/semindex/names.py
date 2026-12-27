@@ -5,8 +5,14 @@ format changes in one place if it ever has to. See the map's "Wire names
 (fixed)" decision for the authoritative grammar.
 
 Grammar (ccnx:/semidx/<group>/<holder>/...):
-    state name:  ccnx:/semidx/<group>/<holder>/sv/<requester>/<epoch_ms>
-    record name: ccnx:/semidx/<group>/<holder>/rec/<origin>/<seq>
+    state name:    ccnx:/semidx/<group>/<holder>/sv/<requester>/<epoch_ms>
+    record name:   ccnx:/semidx/<group>/<holder>/rec/<origin>/<seq>
+    snapshot name: ccnx:/semidx/<group>/<holder>/ix/<requester>/<epoch_ms>/<cursor>
+
+A snapshot name asks for one page of the holder's whole index (ADR-0006):
+`<epoch_ms>` is the snapshot's start, shared by all of its pages, and
+`<cursor>` is "0" for the first page or "<origin>.<seq>" of the last
+record the previous page returned.
 
 `<holder>` is whoever is being asked to answer: a direct neighbor for a
 state request, and either a direct neighbor or, when relaying, whichever
@@ -53,6 +59,20 @@ class RecordName:
     holder: str
     origin: str
     seq: int
+
+
+@dataclass(frozen=True)
+class SnapshotName:
+    """A parsed snapshot-page name: `requester` asking `holder` for the records after `after`.
+
+    `after` is None for a snapshot's first page.
+    """
+
+    group: str
+    holder: str
+    requester: str
+    epoch_ms: int
+    after: tuple[str, int] | None
 
 
 def validate_component(value: str, label: str) -> None:
@@ -114,12 +134,66 @@ def build_record_name(group: str, holder: str, origin: str, seq: int) -> str:
     return f"{PREFIX}/{group}/{holder}/rec/{origin}/{seq}"
 
 
-def parse(name: str) -> StateName | RecordName:
-    """Parse any Sync protocol name, dispatching on its kind segment (sv/rec)."""
+def format_cursor(after: tuple[str, int] | None) -> str:
+    """The cursor component for a snapshot page: "0" to start, else "<origin>.<seq>" of the last record returned."""
+    if after is None:
+        return "0"
+    origin, seq = after
+    validate_component(origin, "cursor origin")
+    if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
+        raise MalformedNameError("cursor seq must be an integer >= 1")
+    return f"{origin}.{seq}"
+
+
+def parse_cursor(value: str) -> tuple[str, int] | None:
+    """Parse a cursor component back into (origin, seq), or None for the start cursor "0".
+
+    Split on the last '.', since an origin is any name component and may
+    itself contain one, while the seq after it never does.
+    """
+    if value == "0":
+        return None
+    origin, dot, seq_text = value.rpartition(".")
+    if not dot or not origin:
+        raise MalformedNameError("cursor must be '0' or '<origin>.<seq>'")
+    validate_component(origin, "cursor origin")
+    seq = _parse_int_component(seq_text, "cursor seq")
+    if seq < 1:
+        raise MalformedNameError("cursor seq must be >= 1")
+    return origin, seq
+
+
+def build_snapshot_name(group: str, holder: str, requester: str, epoch_ms: int, after: tuple[str, int] | None) -> str:
+    """Build a snapshot-page name: `requester` asking `holder` for its records after `after`."""
+    validate_component(group, "group")
+    validate_component(holder, "holder")
+    validate_component(requester, "requester")
+    if not isinstance(epoch_ms, int) or isinstance(epoch_ms, bool):
+        raise MalformedNameError("epoch_ms must be an integer")
+    if epoch_ms < 0:
+        raise MalformedNameError("epoch_ms must be non-negative")
+    return f"{PREFIX}/{group}/{holder}/ix/{requester}/{epoch_ms}/{format_cursor(after)}"
+
+
+def parse(name: str) -> StateName | RecordName | SnapshotName:
+    """Parse any Sync protocol name, dispatching on its kind segment (sv/rec/ix)."""
     if not name.startswith(PREFIX + "/"):
         raise MalformedNameError(f"name must start with '{PREFIX}/'")
     rest = name[len(PREFIX) + 1 :]
     segments = rest.split("/")
+    # A snapshot name is the one kind with a sixth segment, so its count is
+    # checked on its own and every other kind keeps the five-segment rule.
+    if len(segments) >= 3 and segments[2] == "ix":
+        if len(segments) != 6:
+            raise MalformedNameError("snapshot name must have exactly 6 segments after the fixed prefix")
+        group, holder, _, requester, epoch_text, cursor = segments
+        validate_component(group, "group")
+        validate_component(holder, "holder")
+        validate_component(requester, "requester")
+        epoch_ms = _parse_int_component(epoch_text, "epoch_ms")
+        return SnapshotName(
+            group=group, holder=holder, requester=requester, epoch_ms=epoch_ms, after=parse_cursor(cursor)
+        )
     if len(segments) != 5:
         raise MalformedNameError("name must have exactly 5 segments after the fixed prefix")
     group, holder, kind, third, fourth = segments
@@ -135,4 +209,4 @@ def parse(name: str) -> StateName | RecordName:
         if seq < 1:
             raise MalformedNameError("seq must be >= 1")
         return RecordName(group=group, holder=holder, origin=third, seq=seq)
-    raise MalformedNameError("name kind segment must be 'sv' or 'rec'")
+    raise MalformedNameError("name kind segment must be 'sv', 'rec' or 'ix'")

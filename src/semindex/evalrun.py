@@ -25,7 +25,7 @@ Run as:
         [--poll-rule '{"i_min_s": 3.695, "factor": 2, "i_max_s": 10.043, "jitter_frac": 0.1, "on_timeout": "reset"}'] \
         [--choice-redecide] \
         [--poll-decider '{"path": "/abs/d.py", "sha256": "...", "factory": "build", "args": {}}'] \
-        [--disconnect-duration-s 8 12]
+        [--disconnect-duration-s 8 12 | --disconnect-down exponential --disconnect-mean-s 10]
 
 `--k`, `--interval-choices`, `--choice-jitter`, `--max-in-flight`,
 `--store-synchronous` (stage-2 map "生成器と集計"), `--poll-policy`
@@ -45,6 +45,10 @@ never these settings, so that label is the one thing keeping two settings apart.
 switches the disconnect schedule from the 5 s slot model to down periods
 uniform on [LO, HI] s with exponential up periods, p the down-time fraction;
 it is recorded the same way, and needs its own `--stage` label by the same rule.
+`--disconnect-down {exponential,lognormal}` with `--disconnect-mean-s M` (and
+`--disconnect-lognormal-sigma S` for the lognormal; 2026-12-19, evidence/32) draws the
+down periods from that family instead of the range, with which it cannot be combined;
+it is recorded in meta.json as `disconnect_down`, and needs its own `--stage` label too.
 """
 
 from __future__ import annotations
@@ -463,8 +467,9 @@ def _copy_run_outputs(staging_run_dir: str, recefore_run_dir: str, store_run_dir
     ever pointed at a stored run) read the one layout unchanged.
     `recefore_run_dir`'s `node_dirs/<node>/` also holds Cefore's own key
     files (default-private-key, cefnetd.key, ...) -- never globbed or
-    copied here, only the two named files below, which is what "never
-    copy anything else from node_dirs" means in practice.
+    copied here, only the named files below (since 2026-12-08 also the
+    publisher's body_puts.jsonl), which is what "never copy anything else
+    from node_dirs" means in practice.
 
     Every source path is checked with `os.path.exists` first and simply
     skipped if absent: a crashed or timed-out ReCefore run may not have
@@ -491,6 +496,12 @@ def _copy_run_outputs(staging_run_dir: str, recefore_run_dir: str, store_run_dir
         if os.path.exists(events_src):
             _makedirs_locked_down(os.path.join(dest_node_dir, "semindex"))
             _copy_locked_down(events_src, os.path.join(dest_node_dir, "semindex", "events.jsonl"))
+
+        # 2026-12-08: present only on the publisher of a run with per-record bodies.
+        body_puts_src = os.path.join(node_dir, "semindex", gen.BODY_PUTS_FILE_NAME)
+        if os.path.exists(body_puts_src):
+            _makedirs_locked_down(os.path.join(dest_node_dir, "semindex"))
+            _copy_locked_down(body_puts_src, os.path.join(dest_node_dir, "semindex", gen.BODY_PUTS_FILE_NAME))
 
         log_src = os.path.join(node_dir, "semindex_agent.log")
         if os.path.exists(log_src):
@@ -597,6 +608,12 @@ def _build_meta(
     state_poll_decider: dict | None = None,
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None,
+    disconnect_down: dict | None = None,
+    bw_mbps: float | None = None,
+    sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
     recefore: str,
     recefore_rc: int,
     start_s: float,
@@ -618,7 +635,10 @@ def _build_meta(
     rule, not write-only-when-on like the redecide knob) and
     `workload` (the
     record-creation shape, "w0" when the sweep did not ask for another) and
-    `disconnect_duration_s` (None = the 5 s slot model) are the
+    `disconnect_duration_s` (None = the 5 s slot model) and `disconnect_down` and
+    `bw_mbps` (both written only when given, see below) and `sync_mode` (written only when "full", see below) and
+    `body_bytes`, `query_filter` and `query_host` (written only when given, the host
+    resolved to its default) are the
     generator settings this run was made with, so the aggregate can tell runs apart by them (runs.csv)
     without re-reading the generated schedule.
 
@@ -680,6 +700,27 @@ def _build_meta(
     # aggregate table reads the key: the stage label is what tells such a sweep apart.
     if state_poll_choice_redecide:
         meta["state_poll_choice_redecide"] = True
+    # 2026-12-08: written only when given, by the redecide knob's reasoning: every
+    # run made before the key existed ran its links unlimited, so an absent key
+    # already says "no limit" and meta.json keeps the keys it had.
+    if bw_mbps is not None:
+        meta["bw_mbps"] = bw_mbps
+    # 2026-12-19: written only when given, by the same reasoning: every run made
+    # before the key existed drew its down periods from the range or the slots,
+    # which `disconnect_duration_s` already tells apart.
+    if disconnect_down is not None:
+        meta["disconnect_down"] = disconnect_down
+    # 2026-12-08: written only for "full", by the same reasoning: every run made
+    # before the key existed synchronized by diff, so an absent key already says so.
+    if sync_mode == "full":
+        meta["sync_mode"] = "full"
+    # 2026-12-08: each written only when given, by the same reasoning: every run
+    # made before these keys existed shared one body and ran no query.
+    if body_bytes is not None:
+        meta["body_bytes"] = body_bytes
+    if query_filter is not None:
+        meta["query_filter"] = query_filter
+        meta["query_host"] = evalgen.DEFAULT_QUERY_HOST if query_host is None else query_host
     return meta
 
 
@@ -720,6 +761,12 @@ def run_one(
     state_poll_decider: dict | None = None,
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
+    disconnect_down: dict | None = None,
+    bw_mbps: float | None = None,
+    sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
 ) -> RunOutcome:
     """Generate, run, store and validate one (p, seed) run; or skip it if already DONE.
 
@@ -769,6 +816,12 @@ def run_one(
             state_poll_decider=state_poll_decider,
             workload=workload,
             disconnect_duration_s=disconnect_duration_s,
+            disconnect_down=disconnect_down,
+            bw_mbps=bw_mbps,
+            sync_mode=sync_mode,
+            body_bytes=body_bytes,
+            query_filter=query_filter,
+            query_host=query_host,
         )
         yaml_path = next(path for path in generated_paths if path.endswith(".yaml"))
 
@@ -850,6 +903,12 @@ def run_one(
             state_poll_decider=state_poll_decider,
             workload=workload,
             disconnect_duration_s=disconnect_duration_s,
+            disconnect_down=disconnect_down,
+            bw_mbps=bw_mbps,
+            sync_mode=sync_mode,
+            body_bytes=body_bytes,
+            query_filter=query_filter,
+            query_host=query_host,
             recefore=recefore,
             recefore_rc=recefore_rc,
             start_s=start_s,
@@ -936,6 +995,12 @@ def run_all(
     state_poll_decider: dict | None = None,
     workload: str = evalgen.DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
+    disconnect_down: dict | None = None,
+    bw_mbps: float | None = None,
+    sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
 ) -> list[RunOutcome]:
     """Run every (p, seed) pair in `build_run_order`'s order, logging one line per run to `out`.
 
@@ -981,11 +1046,17 @@ def run_all(
         state_poll_choice_redecide=state_poll_choice_redecide,
         state_poll_decider=state_poll_decider,
         workload=workload,
+        bw_mbps=bw_mbps,
+        sync_mode=sync_mode,
+        body_bytes=body_bytes,
+        query_filter=query_filter,
+        query_host=query_host,
     )
     # 2026-11-11: same reasoning for the down-period range and the p < 1 rule
     # it brings, checked against every p of the grid before any run.
     for p in ps:
         evalgen.validate_disconnect_duration(p, disconnect_duration_s)
+        evalgen.validate_disconnect_down(p, disconnect_down, disconnect_duration_s)
     if not allow_dirty:
         dirty = _git_dirty(_SEMINDEX_REPO_ROOT, capture_subprocess)
         if dirty is not False:
@@ -1041,6 +1112,12 @@ def run_all(
                 state_poll_decider=state_poll_decider,
                 workload=workload,
                 disconnect_duration_s=disconnect_duration_s,
+                disconnect_down=disconnect_down,
+                bw_mbps=bw_mbps,
+                sync_mode=sync_mode,
+                body_bytes=body_bytes,
+                query_filter=query_filter,
+                query_host=query_host,
             )
         except Exception as exc:  # noqa: BLE001 -- see docstring: one run's crash must not stop the sweep
             print(f"p={p} seed={seed} status=error error={exc!r}", file=out)
@@ -1060,7 +1137,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         nargs="+",
         required=True,
         help="one or more disconnect probabilities: per 5 s slot for the slot model, "
-        "the down-time fraction (< 1) with --disconnect-duration-s",
+        "the down-time fraction (< 1) with --disconnect-duration-s or --disconnect-down",
     )
     parser.add_argument("--seeds", required=True, help='seed range/list, e.g. "1-100" or "1,3,5-8"')
     parser.add_argument("--store", required=True, help="directory runs are stored under")
@@ -1150,6 +1227,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="down periods uniform on [LO, HI] s with exponential up periods (p = down-time fraction); "
         "omit for the 5 s slot model",
     )
+    evalgen.add_disconnect_down_args(parser)
+    parser.add_argument(
+        "--bw-mbps",
+        type=float,
+        default=None,
+        dest="bw_mbps",
+        help="rate-limit every link to this many Mbps from the start of each run; omit for no limit",
+    )
+    parser.add_argument(
+        "--sync-mode",
+        choices=("diff", "full"),
+        default=None,
+        dest="sync_mode",
+        help="full: page each neighbor's whole index every poll instead of fetching only what is missing; "
+        "omit for diff; not with --poll-policy/--poll-rule/--choice-redecide/--poll-decider",
+    )
+    evalgen.add_body_and_query_args(parser)
     return parser.parse_args(argv)
 
 
@@ -1180,6 +1274,14 @@ def main(argv: list[str] | None = None) -> int:
             state_poll_decider=evalgen.parse_poll_decider_arg(args.poll_decider),
             workload=args.workload,
             disconnect_duration_s=evalgen.parse_disconnect_duration_arg(args.disconnect_duration_s),
+            disconnect_down=evalgen.parse_disconnect_down_args(
+                args.disconnect_down, args.disconnect_mean_s, args.disconnect_lognormal_sigma
+            ),
+            bw_mbps=args.bw_mbps,
+            sync_mode=args.sync_mode,
+            body_bytes=args.body_bytes,
+            query_filter=evalgen.parse_query_filter_arg(args.query_filter),
+            query_host=args.query_host,
         )
     except (DirtySemindexError, gen.ExperimentError) as exc:
         print(f"semindex.evalrun: {exc}", file=sys.stderr)

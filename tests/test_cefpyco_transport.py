@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from semindex import holder_state, schema
+from semindex import holder_state, schema, snapshot
 from semindex.cefpyco_transport import CefpycoTransport
 from semindex.transport import Response
 
@@ -102,6 +102,7 @@ class _StubEngine:
         self.on_state_calls: list[tuple[str, bytes, float, int]] = []
         self.on_record_calls: list[tuple[str, bytes, float]] = []
         self.on_fetch_timeout_calls: list[tuple[str, float]] = []
+        self.on_snapshot_page_calls: list[tuple[str, bytes, float]] = []
 
     def handle_interest(self, name: str):
         """Record the call and either return the configured Response/None, or raise the configured exception."""
@@ -121,6 +122,10 @@ class _StubEngine:
     def on_fetch_timeout(self, name: str, now: float) -> None:
         """Record the call."""
         self.on_fetch_timeout_calls.append((name, now))
+
+    def on_snapshot_page(self, name: str, payload: bytes, now: float) -> None:
+        """Record the call."""
+        self.on_snapshot_page_calls.append((name, payload, now))
 
 
 def _record_payload(origin: str = "h0", seq: int = 3) -> bytes:
@@ -619,3 +624,47 @@ def test_abort_fetch_keeps_a_fetch_that_already_finished():
     transport.poll()
     transport.abort_fetch()
     assert transport.take_fetch_result() == (True, 3)
+
+
+def test_poll_sends_a_snapshot_page_between_the_record_and_page_limits_and_counts_it():
+    """A snapshot page over schema.MAX_RECORD_BYTES but within snapshot.MAX_PAGE_BYTES is sent
+    with the state reply's timing, and counted as control traffic -- the limit is chosen by the
+    name's kind, so a page is never held to the record's 2 KiB."""
+    name = "ccnx:/semidx/g/h0/ix/h1/5/h0.3"
+    payload = b"x" * snapshot.MAX_PAGE_BYTES
+    handle = _FakeHandle([_FakePacket(is_interest=True, name=name)])
+    engine = _StubEngine()
+    engine.handle_interest_result = Response(payload=payload, expiry_s=1.0, cache_time_s=0.0)
+    transport = CefpycoTransport(handle, engine, clock=_FakeClock(0.0))
+    transport.poll()
+    assert handle.sent_data == [(name, payload, -1, 1000, 0)]
+    sent = len(name) + len(payload)
+    assert (transport.bytes_sent, transport.control_bytes_sent) == (sent, sent)
+    assert transport.control_bytes_received == len(name)
+
+
+def test_poll_refuses_a_snapshot_page_over_the_page_limit():
+    """One byte over snapshot.MAX_PAGE_BYTES is dropped, like an oversize reply of any kind."""
+    name = "ccnx:/semidx/g/h0/ix/h1/5/0"
+    handle = _FakeHandle([_FakePacket(is_interest=True, name=name)])
+    engine = _StubEngine()
+    engine.handle_interest_result = Response(
+        payload=b"x" * (snapshot.MAX_PAGE_BYTES + 1), expiry_s=1.0, cache_time_s=0.0
+    )
+    transport = CefpycoTransport(handle, engine, clock=_FakeClock(0.0))
+    transport.poll()
+    assert handle.sent_data == []
+
+
+def test_poll_routes_a_snapshot_page_reply_to_the_engine_and_counts_it_as_control():
+    """A Data under an ix name goes to on_snapshot_page, not on_record, and its name and payload
+    count as control bytes received."""
+    name = "ccnx:/semidx/g/h1/ix/h0/5/0"
+    payload = b'{"last":true,"records":[]}'
+    handle = _FakeHandle([_FakePacket(is_data=True, name=name, payload=payload)])
+    engine = _StubEngine()
+    transport = CefpycoTransport(handle, engine, clock=_FakeClock(7.0))
+    transport.poll()
+    assert engine.on_snapshot_page_calls == [(name, payload, 7.0)]
+    assert engine.on_record_calls == []
+    assert transport.control_bytes_received == len(name) + len(payload)

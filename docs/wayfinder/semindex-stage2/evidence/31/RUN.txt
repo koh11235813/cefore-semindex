@@ -1,0 +1,76 @@
+How the 200 runs of evidence/31 were run (filled in after the sweep, 2026-12-18).
+
+Run checkout: a dedicated detached worktree, clean, at the commit that holds this file, e.g.
+  git -C /home/lab_shared/cefore-semindex worktree add --detach /home/lab_shared/wt/semindex-ev31run <commit>
+main31.sh refuses to start unless $W's src equals 5f2f558637f304b5a588de58a2427a18779971ba and
+$W has no uncommitted change. Invoke main31.sh from $W itself: wire_watch.sh is taken from the
+directory main31.sh lives in. ReCefore stays at a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c.
+Cefore on mininet-debian: 0.12.1 (since 2026-12-17; evidence/29 and /30 ran on 0.12.0).
+
+Before launch: no Mininet / cefnetd / csmgrd / other sweep process running (main31.sh also refuses).
+
+Smoke (dev seed 71, s31b0p5_nobw and s31b0p5_bw0p1, separate store /home/lab_shared/ev31-smoke;
+the smoke never writes to /home/lab_shared/ev31-runs):
+  W=/home/lab_shared/wt/semindex-ev31run
+  sudo env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/31/main31.sh smoke
+  Check: both runs valid; /home/lab_shared/ev31-smoke/_wire/s31b0p5_{nobw,bw0p1}_seed71.tsv each
+  hold "if" lines for the 8 ports s0-eth1 .. s3-eth2 covering t0+10 s .. t0+130 s; the bw0p1 file
+  also holds "tc" lines (HTB class); then
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$W/src /home/lab_shared/cefore-semindex/.venv/bin/python3 -B \
+    $W/docs/wayfinder/semindex-stage2/evidence/31/wire31.py --store /home/lab_shared/ev31-smoke \
+    --p 0.2 --seeds 71 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev31-smoke-ana
+  reports 2 runs with full wire coverage.
+
+Sweep, from /home/lab_shared, under setsid nohup:
+  W=/home/lab_shared/wt/semindex-ev31run
+  sudo setsid nohup env W=$W bash $W/docs/wayfinder/semindex-stage2/evidence/31/main31.sh sweep \
+    >> /home/lab_shared/ev31-runs-sweep.log 2>&1 &
+  (/home/lab_shared/ev31-runs-sweep.log sits next to the store because main31.sh creates the store
+  itself on the first run.)
+
+Run checkout used: /home/lab_shared/wt/semindex-ev31run, detached at 84aeadd (clean).
+Smoke: 2026-12-18 03:46:04 to 03:51:24 JST, store /home/lab_shared/ev31-smoke, both runs exit 0,
+  meta.json validity valid=true flags=[]; wire31 on it reported both runs wire_ok with no flags
+  (/home/lab_shared/ev31-smoke-ana/wire_by_run.csv).
+
+Checkout and commits (verbatim from the sweep log /home/lab_shared/ev31-runs-sweep.log):
+  == commit 84aeaddb6ef8eadee6d712820a761a72e3e21057 dirty=0 src-equal-to 5f2f558637f304b5a588de58a2427a18779971ba recefore a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c dirty=0 store /home/lab_shared/ev31-runs start 2026-12-18T03:52:24+09:00
+  == main31 sweep finished 2026-12-18T12:44:25+09:00
+Every meta.json: semindex_git_commit 84aeadd dirty=false, recefore_git_commit a54da93 dirty=false,
+recefore_exit_code 0; wall clock 2026-12-18 03:52:26 to 12:44:25 JST. Cefore 0.12.1.
+
+Order: seeds 161 to 180 outer; within each seed b0p5, b1p0, b1p5, b2p0, b3p695, each under nobw
+then bw0p1 (10 stages, 10 runs per seed).
+
+Outcome (to be counted from the sweep log and every meta.json):
+  - Total runs: 200; DONE: 200; valid with flags=[]: 200 (meta.json "validity"); "== exit 0 :" lines: 200;
+    "== skip (DONE)" lines: 0.
+  - Invalid / broken runs and where they were moved: none (no _broken-* directory).
+  - Wire files: 200 under /home/lab_shared/ev31-runs/_wire/; runs without full wire coverage: 0;
+    runs with wire flags (gap > 2 s or counter reset in the window): 0; largest sample gap 0.69 s.
+
+Stores:
+  - Runs: /home/lab_shared/ev31-runs/<stage>/p0.2/<seed>/
+  - Wire counters: /home/lab_shared/ev31-runs/_wire/<stage>_seed<seed>.tsv
+
+Scoring:
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$W/src /home/lab_shared/cefore-semindex/.venv/bin/python3 -B \
+    $W/docs/wayfinder/semindex-stage2/evidence/31/wire31.py --store /home/lab_shared/ev31-runs \
+    --p 0.2 --seeds 161-180 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev31-ana/wire
+  -> wire31: 200 runs over 10 stages; 0 skipped, 0 without full wire coverage, 0 with wire flags
+  (W=/home/lab_shared/wt/semindex-ev31run. Rerun on 2026-12-18 into a scratch directory: both CSVs
+  byte-identical to /home/lab_shared/ev31-ana/wire/. Copied to results/wire_by_stage.csv and
+  results/wire_by_run.csv.)
+
+Seed-paired differences between periods (from this directory; the venv python has numpy):
+  /home/lab_shared/cefore-semindex/.venv/bin/python3 -B paired31.py results/wire_by_run.csv > results/paired31.out
+  (paired31.py is the inline script first run on 2026-12-18; its output is byte-identical to
+  /home/lab_shared/ev31-ana/paired31.out.)
+Rerun anchors against evidence/30 and /29:
+  /home/lab_shared/cefore-semindex/.venv/bin/python3 -B paired31.py results/wire_by_run.csv \
+    --anchors --ev30-runs ../30/results/runs.csv > results/anchors31.out
+
+Figures:
+  MPLCONFIGDIR=<writable dir> PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=<checkout>/src \
+    /home/lab_shared/cefore-semindex/.venv/bin/python3 -B fig31.py --stages results/wire_by_stage.csv --out results
+  -> results/fig_ok_vs_wire.png, results/fig_outcomes.png, results/fig_wire_vs_app.png

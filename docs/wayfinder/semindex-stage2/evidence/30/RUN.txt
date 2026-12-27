@@ -1,0 +1,47 @@
+How the 1040 new runs of evidence/30 were run and scored together with evidence/29.
+
+Checkout and commits (verbatim from /home/lab_shared/ev30-runs/sweep.log):
+  == commit 4c530e6c45dddb3ae2420aecddb60c310e5ca332 dirty=0 src-equal-to 5f2f558637f304b5a588de58a2427a18779971ba recefore a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c dirty=0 start 2026-12-11T21:17:59+09:00
+  == main30 sweep finished 2026-12-13T18:27:30+09:00
+
+Run checkout: dedicated detached worktree W=/home/lab_shared/wt/semindex-ev30run at 4c530e6
+(src byte-equal to 5f2f558637f304b5a588de58a2427a18779971ba); recefore a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c.
+Before launch, verified on lab-mininet that no other Mininet/Cefore/sweep process was running for >5 minutes.
+
+Command, from /home/lab_shared, under setsid nohup:
+  sudo env W=/home/lab_shared/wt/semindex-ev30run bash $W/docs/wayfinder/semindex-stage2/evidence/30/main30.sh sweep >> /home/lab_shared/ev30-runs/sweep.log 2>&1
+
+Order: seeds 161 to 180 (20 seeds) outer; within each seed, the 26 new arms (4 fixed-period diff sync:
+b2p0, b2p7, b5p0, b7p4; 22 reset-on-timeout poll-rule grid points r_<min>_f<fac>_m<max> excluding the
+2 grid points already in evidence/29, T37r and F), each run under nobw and bw0p1 (100 kbps) = 52 stages.
+
+Outcome, counted from /home/lab_shared/ev30-runs/sweep.log and every meta.json:
+  - Total new runs: 1040 (52 stages x 20 seeds: 161, 162, 163, 164, 165, 166, 167, 168, 169, 170,
+    171, 172, 173, 174, 175, 176, 177, 178, 179, 180; 52 runs per seed, 20 runs per stage).
+  - 1040 run directories with DONE; 1040 meta.json with recefore_exit_code=0, validity.valid=True,
+    validity.flags=[]; 1040 lines "rc=0 ... valid=True flags=0" and 1040 lines "== exit 0 :".
+  - Invalid / flagged / broken runs: 0 (no runs needed to be moved or redone).
+  - Wall time per run: 154.3 s to 155.5 s, mean 154.9 s (total sweep wall time 45 h 09 m 31 s).
+
+Stores:
+  - New runs (1040 runs): /home/lab_shared/ev30-runs/<stage>/p0.2/<seed>/
+  - Reused evidence/29 runs (320 runs at nobw & bw0p1, read-only / unmodified): /home/lab_shared/ev29-runs/<stage>/p0.2/<seed>/
+
+Scoring and figures (from /home/lab_shared/wt/semindex-ev30 at bf53f24):
+  MPLCONFIGDIR=/tmp/mpl-ev30 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$PWD/src \
+    /home/lab_shared/cefore-semindex/.venv/bin/python3 \
+    docs/wayfinder/semindex-stage2/evidence/30/ana30.py \
+    --ev29-store /home/lab_shared/ev29-runs --ev30-store /home/lab_shared/ev30-runs \
+    --p 0.2 --seeds 161-180 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev30-ana
+  -> "ana30: 1360 runs scored across 68 stages, 0 skipped, 0 stages incomplete (expected 20 seeds)"
+  -> All 32 evidence/29 rows in /home/lab_shared/ev30-ana/summary.csv verified byte-equal to /home/lab_shared/ev29-ana/summary.csv.
+
+  MPLCONFIGDIR=/tmp/mpl-ev30 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$PWD/src \
+    /home/lab_shared/cefore-semindex/.venv/bin/python3 \
+    docs/wayfinder/semindex-stage2/evidence/30/fig30.py \
+    --comparison /home/lab_shared/ev30-ana/comparison.csv --out /home/lab_shared/ev30-ana
+  -> 28 figure files written (14 figures x PNG and SVG).
+
+Artifacts:
+  - results/ holds summary.csv, comparison.csv, latency.csv, runs.csv, and the 14 PNG figures copied from /home/lab_shared/ev30-ana/.
+  - records.csv (13 MB) and the 14 SVG figures remain at /home/lab_shared/ev30-ana/.

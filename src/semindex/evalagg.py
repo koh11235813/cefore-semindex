@@ -59,7 +59,11 @@ plotting tool can read a table directly, no reshaping:
   never the full `probe_issued_total`.
 - decisions.csv: one row per (p, kind, field) -- see `build_decisions_rows`
   for the full field list and why a boolean field (`truncated`) reports
-  a `frequency` instead of a median.
+  a `frequency` instead of a median. 2026-12-08: in a sync_mode "full" run
+  the tracker never sees a state reply, so `hi` still follows what the node
+  holds, but `missing` and `in_flight` stay 0 and the `advertised_*` fields
+  are empty: those rows say nothing about a backlog and cannot be compared
+  with a diff run's.
 - probes.csv: one row per (run, in-window probe) -- the probe's own
   config query, discovery/retrieval outcome, `oldest_match_age_s` (probe
   at_s minus the earliest matching record scheduled at or before it, on
@@ -76,7 +80,11 @@ plotting tool can read a table directly, no reshaping:
   (`state_poll_late_reply` events). The last four stay 0 for a run whose
   agents re-decided nothing -- no state_poll_policy, no state_poll_rule and
   (2026-11-22) no state_poll_choice_redecide -- and never logged them. Same inclusive window
-  cut on each line's ts_ms as decisions.csv (see `_poll_rows`).
+  cut on each line's ts_ms as decisions.csv (see `_poll_rows`). 2026-12-08: in a
+  sync_mode "full" run (ADR 0006) `polls_sent` counts snapshot starts, which the
+  engine logs as `state_poll` lines, and `state_rx` is 0, since no state reply
+  exists there; snapshot outcomes are the `snapshot_done`/`snapshot_abandoned`
+  events, which this table does not read.
 
 t0 (map.md "計測の窓"): every agent's own `elapsed_s` is `now -
 t0_ms/1000`, and `t0_ms` only ever reaches the agent as a CLI override

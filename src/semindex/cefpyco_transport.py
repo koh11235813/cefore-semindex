@@ -42,8 +42,9 @@ needs that an in-memory one does not:
   record fetch timeout.
 - A payload-size check before every send_data. cefpyco's send_data does
   not check payload length itself (map.md); the engine already keeps every
-  Response within schema.MAX_RECORD_BYTES / holder_state.MAX_ENCODED_BYTES
-  by construction, so this is a last line of defense, not the only one.
+  Response within schema.MAX_RECORD_BYTES / holder_state.MAX_ENCODED_BYTES /
+  snapshot.MAX_PAGE_BYTES (by the name's kind) by construction, so this is
+  a last line of defense, not the only one.
 - Byte counters. bytes_sent counts the UTF-8 length of every Interest name
   this node sends (sync Interests and content-chunk Interests) plus
   name+payload for every Data this node sends as holder. bytes_received
@@ -82,7 +83,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
-from semindex import holder_state, names, schema
+from semindex import holder_state, names, schema, snapshot
 from semindex.engine import SyncEngine
 
 # map.md "cefpyco の既知欠陥は使い方で避ける": the agent's single receive()
@@ -397,8 +398,8 @@ class CefpycoTransport:
     def _serve(self, name: str, now: float) -> None:
         """Answer an incoming Interest addressed to this node, as holder."""
         self.bytes_received += len(name.encode("utf-8"))
-        # Every Interest _serve answers is sync protocol traffic (state or
-        # record fetch from a neighbor) -- the content fetch's own chunk
+        # Every Interest _serve answers is sync protocol traffic (state, snapshot page
+        # or record fetch from a neighbor) -- the content fetch's own chunk
         # Interests never reach this method, since they are a requester-side
         # send that this node's own dispatch loop never routes back into
         # _serve. See the module docstring's "Byte counters" entry.
@@ -418,7 +419,12 @@ class CefpycoTransport:
         # Response, so this parse cannot fail; it only picks which limit
         # applies.
         parsed = names.parse(name)
-        limit = holder_state.MAX_ENCODED_BYTES if isinstance(parsed, names.StateName) else schema.MAX_RECORD_BYTES
+        if isinstance(parsed, names.StateName):
+            limit = holder_state.MAX_ENCODED_BYTES
+        elif isinstance(parsed, names.SnapshotName):
+            limit = snapshot.MAX_PAGE_BYTES
+        else:
+            limit = schema.MAX_RECORD_BYTES
         if len(response.payload) > limit:
             # Belt-and-suspenders: the engine already keeps every Response
             # within these limits by construction (map.md calls out that
@@ -438,13 +444,13 @@ class CefpycoTransport:
         self.control_bytes_sent += len(name.encode("utf-8")) + len(response.payload)
 
     def _route_data(self, name: str, payload: bytes, now: float) -> None:
-        """Deliver a Data reply to the engine as a state or record reply, by the name's own kind."""
+        """Deliver a Data reply to the engine as a state, snapshot-page or record reply, by the name's own kind."""
         self.bytes_received += len(name.encode("utf-8")) + len(payload)
         try:
             parsed = names.parse(name)
         except names.MalformedNameError:
             return  # this node never sent an Interest for a name it cannot parse
-        # Only a sync name (state or record) ever reaches this point: a
+        # Only a sync name (state, snapshot page or record) ever reaches this point: a
         # stray content-chunk Data that _consume_fetch_chunk did not take
         # (e.g. it arrived after that fetch already gave up)
         # fails the parse above and returns before this line, so it is
@@ -452,6 +458,8 @@ class CefpycoTransport:
         self.control_bytes_received += len(name.encode("utf-8")) + len(payload)
         if isinstance(parsed, names.StateName):
             self._engine.on_state(parsed.holder, payload, now, poll_epoch_ms=parsed.epoch_ms)
+        elif isinstance(parsed, names.SnapshotName):
+            self._engine.on_snapshot_page(name, payload, now)
         else:
             self._engine.on_record(name, payload, now)
 

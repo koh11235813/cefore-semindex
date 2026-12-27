@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from semindex import gen, schema
-from semindex.agent import load_config
+from semindex.agent import load_config, validate_config
 from semindex.gen import (
     ExperimentError,
     generate,
@@ -270,7 +270,7 @@ def test_parse_experiment_rejects_an_unknown_event_type():
     raw = _minimal_raw(events=[{"at": 5, "type": "host_down", "host": 0}])
     with pytest.raises(ExperimentError) as exc_info:
         parse_experiment(raw)
-    assert str(exc_info.value) == "events[0].type must be one of ['host_app_restart', 'link_down', 'link_up']"
+    assert str(exc_info.value) == "events[0].type must be one of ['bw_set', 'host_app_restart', 'link_down', 'link_up']"
 
 
 def test_parse_experiment_rejects_a_link_event_missing_nodes():
@@ -297,6 +297,70 @@ def test_parse_experiment_accepts_a_restart_event():
     assert len(spec.events) == 1
     event = spec.events[0]
     assert (event.at, event.type, event.fields) == (5.0, "host_app_restart", {"host": 0, "downtime_s": 2})
+
+
+def test_parse_experiment_accepts_a_bw_set_event_on_a_link_in_either_order():
+    """A bw_set naming both ends of a link is kept as given, whichever end comes first."""
+    spec = parse_experiment(
+        _minimal_raw(
+            events=[
+                {"at": 0, "type": "bw_set", "nodes": [0, 1], "bandwidth": 10},
+                {"at": 0, "type": "bw_set", "nodes": [2, 1], "bandwidth": 0.5},
+            ]
+        )
+    )
+    assert [(e.at, e.type, e.fields) for e in spec.events] == [
+        (0.0, "bw_set", {"nodes": [0, 1], "bandwidth": 10}),
+        (0.0, "bw_set", {"nodes": [2, 1], "bandwidth": 0.5}),
+    ]
+
+
+@pytest.mark.parametrize(
+    "event, message",
+    [
+        ({"nodes": [0, 1]}, "events[0] missing required key: 'bandwidth'"),
+        ({"bandwidth": 10}, "events[0] missing required key: 'nodes'"),
+        ({"nodes": [0], "bandwidth": 10}, "events[0].nodes must be a 2-element list"),
+        ({"nodes": [0, 3], "bandwidth": 10}, "events[0].nodes[1] must be in range [0, 3)"),
+        ({"nodes": [0, 2], "bandwidth": 10}, "events[0].nodes must be the two ends of one of links"),
+        ({"nodes": [1, 1], "bandwidth": 10}, "events[0].nodes must be the two ends of one of links"),
+        ({"nodes": [0, 1], "bandwidth": "10"}, "events[0].bandwidth must be a number"),
+        ({"nodes": [0, 1], "bandwidth": True}, "events[0].bandwidth must be a number"),
+        ({"nodes": [0, 1], "bandwidth": 0}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": -1}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": float("nan")}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": float("inf")}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": 1000.5}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": 0.0009}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+        ({"nodes": [0, 1], "bandwidth": 1e-7}, "events[0].bandwidth must be a finite number >= 0.001 and <= 1000"),
+    ],
+)
+def test_parse_experiment_rejects_a_bad_bw_set_event(event, message):
+    """A bw_set must name the two ends of one link and a finite rate in [0.001, 1000] Mbps."""
+    raw = _minimal_raw(events=[{"at": 0, "type": "bw_set", **event}])
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(raw)
+    assert str(exc_info.value) == message
+
+
+def test_parse_experiment_accepts_the_largest_rate_mininet_applies():
+    """1000 Mbps is the top of Mininet's supported range, so it is accepted."""
+    spec = parse_experiment(_minimal_raw(events=[{"at": 0, "type": "bw_set", "nodes": [0, 1], "bandwidth": 1000}]))
+    assert spec.events[0].fields["bandwidth"] == 1000
+
+
+def test_parse_experiment_accepts_the_smallest_rate_mininet_renders_closely():
+    """0.001 Mbps, the floor, is accepted: Mininet's six-decimal rate still renders it exactly."""
+    spec = parse_experiment(_minimal_raw(events=[{"at": 0, "type": "bw_set", "nodes": [0, 1], "bandwidth": 0.001}]))
+    assert spec.events[0].fields["bandwidth"] == 0.001
+
+
+def test_generate_passes_a_bw_set_event_through_after_the_put():
+    """The bw_set reaches the ReCefore events list unchanged, right after the publisher's put."""
+    spec = parse_experiment(_minimal_raw(events=[{"at": 0, "type": "bw_set", "nodes": [1, 2], "bandwidth": 2.5}]))
+    events = generate(spec, "/abs/out/mini").recefore_config["events"]
+    assert [e["type"] for e in events] == ["put", "bw_set"]
+    assert events[1] == {"at": 0.0, "type": "bw_set", "nodes": [1, 2], "bandwidth": 2.5}
 
 
 # -- generate(): the full "must always emit" shape ---------------------------
@@ -1003,3 +1067,268 @@ def test_parse_experiment_rejects_a_state_poll_decider_without_choices_or_redeci
     with pytest.raises(ExperimentError) as exc_info:
         parse_experiment(raw)
     assert str(exc_info.value) == message
+
+
+# -- sync_mode (2026-12-08, ADR 0006) --
+
+
+def test_sync_mode_full_reaches_every_agent_config_and_diff_writes_nothing():
+    """"full" is written into each agent config, and the result loads as a full-mode agent;
+    "diff" or no key leaves every agent config exactly as without it."""
+    plain = generate(parse_experiment(_minimal_raw()), "/cfg").agent_configs
+    diff = generate(parse_experiment(_minimal_raw(sync_mode="diff")), "/cfg").agent_configs
+    full = generate(parse_experiment(_minimal_raw(sync_mode="full")), "/cfg").agent_configs
+    assert diff == plain
+    assert full == {node: {**config, "sync_mode": "full"} for node, config in plain.items()}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"sync_mode": "partial"}, 'sync_mode must be "diff" or "full"'),
+        ({"sync_mode": 1}, 'sync_mode must be "diff" or "full"'),
+        (
+            {"sync_mode": "full", "state_poll_policy": {"intervals_s": [2.0], "jitter_frac": [0.1]}},
+            "sync_mode full cannot be combined with state_poll_policy",
+        ),
+        (
+            {
+                "sync_mode": "full",
+                "state_poll_rule": {"i_min_s": 1.0, "factor": 2.0, "i_max_s": 4.0, "jitter_frac": 0.1, "on_timeout": "keep"},
+            },
+            "sync_mode full cannot be combined with state_poll_rule",
+        ),
+        (
+            {"sync_mode": "full", "state_poll_interval_choices_s": [2.0], "state_poll_choice_redecide": True},
+            "sync_mode full cannot be combined with state_poll_choice_redecide",
+        ),
+    ],
+)
+def test_parse_experiment_rejects_a_bad_sync_mode(overrides: dict, message: str):
+    """The agent's own rule, refused at generation with the agent's exact message."""
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(_minimal_raw(**overrides))
+    assert str(exc_info.value) == message
+
+
+def test_parse_experiment_rejects_a_fault_beside_full_sync_mode():
+    """A drop_rec fault never fires in full mode, where no node sends a record Interest."""
+    fault = {"1": {"drop_rec": [{"origin": "h0", "seq": 1, "times": 1}]}}
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(_minimal_raw(sync_mode="full", fault=fault))
+    assert str(exc_info.value) == "sync_mode full cannot be combined with fault"
+    assert parse_experiment(_minimal_raw(sync_mode="diff", fault=fault)).sync_mode == "diff"
+    assert parse_experiment(_minimal_raw(sync_mode="full", fault={"1": {"drop_rec": []}})).sync_mode == "full"
+
+
+def test_a_generated_full_sync_mode_config_validates_as_a_full_mode_agent():
+    """The agent accepts what gen writes for full mode."""
+    configs = generate(parse_experiment(_minimal_raw(sync_mode="full")), "/cfg").agent_configs
+    assert validate_config(configs["h0"]).sync_overrides["sync_mode"] == "full"
+
+
+# -- per-record bodies (body_bytes) and the query (2026-12-08, ADR 0007) --
+
+
+def _bodies_raw(**overrides) -> dict:
+    """A minimal experiment whose publisher h0 has three records, two sharing one at_s."""
+    schedule = {
+        "0": [
+            {"at_s": 7.0, "zone": "zone1", "disaster": "flood", "media": "image"},
+            {"at_s": 5.0, "zone": "zone2", "disaster": "fire", "media": "video"},
+            {"at_s": 5.0, "zone": "zone3", "disaster": "fire", "media": "video"},
+        ],
+        "1": [{"at_s": 5.0, "zone": "zone1", "disaster": "flood", "media": "image"}],
+    }
+    return _minimal_raw(schedule=schedule, body_bytes=100, **overrides)
+
+
+def test_creation_seqs_rank_by_at_s_keeping_schedule_order_within_a_tie():
+    """The seq of each entry, in the entries' own order: at_s order, ties in list order."""
+    assert gen.creation_seqs([7.0, 5.0, 5.0, 6.0]) == [4, 1, 2, 3]
+    assert gen.creation_seqs([]) == []
+
+
+def test_body_bytes_gives_each_publisher_record_its_own_name_by_seq():
+    """With body_bytes, the publisher's records name ccnx:/content/h0/r<seq>, seq being the
+    one the agent assigns; another host's records keep their placeholder name."""
+    files = generate(parse_experiment(_bodies_raw()), "/cfg/mini")
+    assert [e["content_name"] for e in files.agent_configs["h0"]["schedule"]] == [
+        "ccnx:/content/h0/r3",
+        "ccnx:/content/h0/r1",
+        "ccnx:/content/h0/r2",
+    ]
+    assert [e["content_name"] for e in files.agent_configs["h1"]["schedule"]] == ["ccnx:/content/h1/body"]
+
+
+def test_body_bytes_names_match_the_seqs_a_real_agent_creates(tmp_path: Path):
+    """The name each record carries is the one the agent's own record of that seq holds,
+    so a body put under that name is the body the record points at."""
+    from semindex.agent import build_agent
+
+    from test_cefpyco_transport import _FakeClock, _FakeHandle
+
+    config_raw = generate(parse_experiment(_bodies_raw()), "/cfg/mini").agent_configs["h0"]
+    config_raw.update(cefore_conf_dir=str(tmp_path / "c"), state_dir=str(tmp_path / "s"), t0_ms=0)
+    agent = build_agent(validate_config(config_raw), _FakeHandle(), clock=_FakeClock(10.0))
+    agent.step()
+    stored = [schema.decode(agent._store.get_record("h0", seq)) for seq in (1, 2, 3)]
+    assert [(r.seq, r.content_name, r.zone) for r in stored] == [
+        (1, "ccnx:/content/h0/r1", "zone2"),
+        (2, "ccnx:/content/h0/r2", "zone3"),
+        (3, "ccnx:/content/h0/r3", "zone1"),
+    ]
+
+
+def test_body_bytes_adds_a_prefix_route_and_a_body_publisher_host_app():
+    """The bodies get one prefix route to the publisher and their own host app on it;
+    the seed put and the agents' host app stay as they are without bodies."""
+    plain = generate(parse_experiment(_minimal_raw(schedule=_bodies_raw()["schedule"])), "/cfg/mini")
+    bodies = generate(parse_experiment(_bodies_raw()), "/cfg/mini")
+    assert bodies.recefore_config["prefix_routes"] == {
+        **plain.recefore_config["prefix_routes"],
+        "ccnx:/content/h0": 0,
+    }
+    assert bodies.recefore_config["events"] == plain.recefore_config["events"]
+    assert bodies.recefore_config["host_apps"][0] == plain.recefore_config["host_apps"][0]
+    assert bodies.recefore_config["host_apps"][1:] == [
+        {
+            "hosts": [0],
+            "argv": [
+                gen.SEMINDEX_VENV_PYTHON,
+                "-m",
+                "semindex.bodypub",
+                "--config",
+                "/cfg/mini/h0.bodies.json",
+                "--t0-ms",
+                "{t0_ms}",
+                "--cefore-conf-dir",
+                "{cefore_conf_dir}",
+                "--out",
+                "{node_dir}/semindex/body_puts.jsonl",
+            ],
+            "env": {"PYTHONPATH": gen.SEMINDEX_SRC_DIR},
+            "log": "{node_dir}/semindex_bodypub.log",
+        }
+    ]
+    assert plain.body_publisher_config is None
+
+
+def test_body_publisher_config_lists_one_put_per_record_in_seq_order():
+    """One put per publisher record, at its at_s under its record's name, in seq order,
+    with the seed put's expiry and cache time."""
+    files = generate(parse_experiment(_bodies_raw()), "/cfg/mini")
+    assert files.body_publisher_config == {
+        "file": "/cfg/mini/body.bin",
+        "expiry": 3000.0,
+        "cache_time": 3000.0,
+        "puts": [
+            {"at_s": 5.0, "uri": "ccnx:/content/h0/r1"},
+            {"at_s": 5.0, "uri": "ccnx:/content/h0/r2"},
+            {"at_s": 7.0, "uri": "ccnx:/content/h0/r3"},
+        ],
+    }
+
+
+def test_write_experiment_writes_the_body_publisher_config_and_an_n_byte_body(tmp_path: Path):
+    """With body_bytes, write_experiment also writes <name>/h0.bodies.json and the body file
+    of exactly body_bytes bytes; without it, neither."""
+    experiment_path = tmp_path / "exp.json"
+    experiment_path.write_text(json.dumps(_bodies_raw()))
+    written = write_experiment(str(experiment_path), str(tmp_path / "out"))
+    config_dir = tmp_path / "out" / "mini"
+    assert written[-2:] == [str(config_dir / "h0.bodies.json"), str(config_dir / "body.bin")]
+    assert json.loads((config_dir / "h0.bodies.json").read_text())["file"] == str(config_dir / "body.bin")
+    assert (config_dir / "body.bin").read_bytes() == gen.body_content(100)
+    assert len(gen.body_content(100)) == 100
+
+    experiment_path.write_text(json.dumps(_minimal_raw()))
+    written = write_experiment(str(experiment_path), str(tmp_path / "plain"))
+    assert sorted(os.listdir(tmp_path / "plain" / "mini")) == ["h0.json", "h1.json"]
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        (0, "body_bytes must be in range [1, 1024]"),
+        (1025, "body_bytes must be in range [1, 1024]"),
+        (10.0, "body_bytes must be an integer"),
+        (True, "body_bytes must be an integer"),
+    ],
+)
+def test_parse_experiment_rejects_a_bad_body_bytes(value, message):
+    """body_bytes must be an integer that fits one cefputfile default block."""
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(_minimal_raw(body_bytes=value))
+    assert str(exc_info.value) == message
+
+
+def test_parse_experiment_accepts_body_bytes_at_both_ends():
+    """1 and 1024 are both accepted."""
+    assert parse_experiment(_minimal_raw(body_bytes=1)).body_bytes == 1
+    assert parse_experiment(_minimal_raw(body_bytes=1024)).body_bytes == 1024
+
+
+def test_a_query_reaches_only_the_query_hosts_agent_config():
+    """The query host's config gains query_origin and query_filter; no other config changes."""
+    plain = generate(parse_experiment(_minimal_raw(agents=[0, 1, 2], body_bytes=100)), "/cfg/mini")
+    queried = generate(
+        parse_experiment(
+            _minimal_raw(
+                agents=[0, 1, 2], body_bytes=100, query={"host": 2, "origin": 0, "filter": {"zone": "zone1"}}
+            )
+        ),
+        "/cfg/mini",
+    )
+    assert queried.agent_configs["h2"] == {
+        **plain.agent_configs["h2"],
+        "query_origin": "h0",
+        "query_filter": {"zone": "zone1"},
+    }
+    assert queried.agent_configs["h0"] == plain.agent_configs["h0"]
+    assert queried.agent_configs["h1"] == plain.agent_configs["h1"]
+    assert queried.recefore_config == plain.recefore_config
+    validate_config(
+        {**queried.agent_configs["h2"], "cefore_conf_dir": "/c", "state_dir": "/s"}
+    )  # the agent accepts what the generator wrote
+
+
+@pytest.mark.parametrize(
+    "query, message",
+    [
+        ([], "query must be an object"),
+        ({"host": 1, "origin": 0, "filter": {}, "x": 1}, "query has unknown key: 'x'"),
+        ({"host": 1, "origin": 0}, "query missing required key: 'filter'"),
+        ({"host": 3, "origin": 0, "filter": {}}, "query.host must be in range [0, 3)"),
+        ({"host": 2, "origin": 0, "filter": {}}, "query.host names a host that is not in agents"),
+        ({"host": 1, "origin": 2, "filter": {}}, "query.origin names a host that is not in agents"),
+        ({"host": 1, "origin": 1, "filter": {}}, "query.origin must differ from query.host"),
+        ({"host": 1, "origin": 0, "filter": []}, "query.filter must be an object"),
+        ({"host": 1, "origin": 0, "filter": {"color": "red"}}, "query.filter has unknown key: 'color'"),
+        (
+            {"host": 1, "origin": 0, "filter": {"zone": "zone99"}},
+            f"query.filter.zone must be one of {sorted(schema.ZONES)}",
+        ),
+    ],
+)
+def test_parse_experiment_rejects_a_bad_query(query, message):
+    """Each malformed query is refused with its own exact message."""
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(_minimal_raw(query=query))
+    assert str(exc_info.value) == message
+
+
+def test_parse_experiment_rejects_a_well_formed_query_without_body_bytes():
+    """Without per-record bodies every fetch would be of the one seed body, so the query is refused."""
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(_minimal_raw(query={"host": 1, "origin": 0, "filter": {"zone": "zone1"}}))
+    assert str(exc_info.value) == "query requires body_bytes"
+
+
+def test_parse_experiment_rejects_a_query_on_a_probe_host():
+    """The query host must not also run probes: the two would share the agent's one fetch."""
+    with pytest.raises(ExperimentError) as exc_info:
+        parse_experiment(
+            _minimal_raw(probes={"1": [{"at_s": 5.0}]}, query={"host": 1, "origin": 0, "filter": {}})
+        )
+    assert str(exc_info.value) == "query.host must not run probes"

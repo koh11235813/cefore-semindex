@@ -11,6 +11,8 @@ module is a fixed constant taken straight from map.md. Stage 2 adds a
 second disconnect shape behind `disconnect_duration_s` (stage-2 map "ほかの
 切断の形"): down periods uniform on [LO, HI] s, exponential up periods, p
 the down-time fraction; without it the slot model above applies unchanged.
+`disconnect_down` (2026-12-19) gives the same shape exponential or lognormal
+down periods instead of the uniform range.
 
 This module's only job is turning `(p, seed, stage, outdir)` into the one
 `semindex.gen` experiment description that shape implies, then handing it
@@ -34,6 +36,7 @@ import json
 import math
 import os
 import random
+import statistics
 import sys
 
 from semindex import gen, schema
@@ -133,6 +136,15 @@ WINDOW_END_S = WINDOW_START_S + DISCONNECT_WINDOW_S
 # validator applies to every link event.
 OUTAGE_AT_DECIMALS = 3
 
+# 2026-12-19 (evidence/32): the outage shape with other down-length families,
+# chosen by giving `disconnect_down` instead of the range. Same up periods,
+# stationary start and draw order as the uniform range (see
+# `_outage_family_link_events`), so a seed maps one set of uniforms through each
+# family's inverse CDF and the families can be compared seed by seed.
+DISCONNECT_DOWN_FAMILIES = ("exponential", "lognormal")
+# Lowest uniform fed to NormalDist.inv_cdf, which refuses 0 (rng.random() can return it).
+_INV_CDF_U_MIN = 2.0**-53
+
 # 2026-10-23 (review r2, major) fix: an earlier version force-closed every
 # link still down at the window's end with a synthetic link_up at
 # `at == WINDOW_END_S`, then ran ReCefore TEARDOWN_MARGIN_S seconds past
@@ -182,6 +194,10 @@ PUBLISHER_URI = "ccnx:/content/h0/body"
 PUBLISHER_FILE = "./sample-putfile"
 PUBLISHER_EXPIRY = 3000
 PUBLISHER_CACHE_TIME = 3000
+
+# 2026-12-08: the host whose agent runs the query when a filter is given and no
+# host is: h4, the far end of the line from the publisher h0.
+DEFAULT_QUERY_HOST = HOSTS - 1
 
 # ReCefore's own "num" option only affects how it names its run directory
 # under output_dir (ex{num}_seed{seed}/, core/artifacts.py experiment_dir_name)
@@ -351,6 +367,23 @@ def parse_disconnect_duration_arg(values: list[float] | None) -> tuple[float, fl
     return None if values is None else (values[0], values[1])
 
 
+def parse_disconnect_down_args(family: str | None, mean_s: float | None, sigma: float | None) -> dict | None:
+    """`--disconnect-down`, `--disconnect-mean-s` and `--disconnect-lognormal-sigma` as the
+    `disconnect_down` dict the kwarg takes, or None when none of them was given.
+
+    sigma is put in the dict only when given, so `validate_disconnect_down` can tell an
+    exponential given a sigma from one without; value checks are that function's.
+    """
+    if family is None:
+        if mean_s is not None or sigma is not None:
+            raise gen.ExperimentError("--disconnect-mean-s and --disconnect-lognormal-sigma need --disconnect-down")
+        return None
+    down: dict = {"family": family, "mean_s": mean_s}
+    if sigma is not None:
+        down["sigma"] = sigma
+    return down
+
+
 def validate_settings(
     k: int,
     state_poll_interval_choices_s: list[float] | None,
@@ -362,17 +395,26 @@ def validate_settings(
     state_poll_choice_redecide: bool | None = None,
     state_poll_decider: dict | None = None,
     workload: str = DEFAULT_WORKLOAD,
+    bw_mbps: float | None = None,
+    sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
 ) -> None:
     """Reject a records-per-generation count that is not an integer >= 1, a workload
     name that is not one of WORKLOADS, or interval
     choices / a choice jitter / a poll policy table / a per-neighbor poll rule /
     a poll decider spec / a per-neighbor in-flight cap /
-    a store synchronous mode semindex.gen would refuse (see
+    a store synchronous mode / a link rate semindex.gen would refuse (see
     gen.parse_state_poll_interval_choices_s, gen.parse_state_poll_choice_jitter_frac,
     gen.parse_state_poll_policy, gen.parse_state_poll_rule,
     gen.parse_state_poll_choice_redecide, gen.parse_state_poll_decider,
-    gen.parse_max_in_flight_per_neighbor and
-    gen.parse_store_synchronous), a poll policy or rule given together with choices or j
+    gen.parse_max_in_flight_per_neighbor,
+    gen.parse_store_synchronous and gen.parse_bw_mbps), a poll policy or rule given together with choices or j
+    included, or a sync mode gen.parse_sync_mode would refuse, full mode beside a
+    poll mode that re-decides on a state reply included, or a body size
+    gen.parse_body_bytes would refuse, or a query (see `_query`) gen.parse_query
+    would refuse, a query host without a filter and a filter without a body size
     included.
 
     Public so a sweep can refuse bad settings once, up front, instead of failing
@@ -422,6 +464,57 @@ def validate_settings(
     )
     gen.parse_max_in_flight_per_neighbor(max_in_flight_per_neighbor)
     gen.parse_store_synchronous(store_synchronous)
+    if bw_mbps is not None:
+        gen.parse_bw_mbps(bw_mbps, "bw_mbps")
+    # 2026-12-08: last, gen.parse_experiment's order, so no earlier diagnostic changes.
+    gen.parse_sync_mode(
+        sync_mode,
+        have_policy=state_poll_policy is not None,
+        have_rule=state_poll_rule is not None,
+        have_redecide=state_poll_choice_redecide is True,
+        have_decider=state_poll_decider is not None,
+        have_fault=False,
+    )
+    # 2026-12-08: after every existing knob, so none of their diagnostics changes.
+    gen.parse_body_bytes(body_bytes)
+    gen.parse_query(
+        _query(query_filter, query_host),
+        HOSTS,
+        AGENTS,
+        frozenset({PROBE_HOST}),
+        have_body_bytes=body_bytes is not None,
+    )
+
+
+def _query(query_filter: dict | None, query_host: int | None) -> dict | None:
+    """The experiment's `query` value for this filter and host, or None without a filter.
+
+    The origin is always the publisher h0, the one host whose records name
+    bodies that were really put. A host without a filter is refused rather than
+    ignored, since it would otherwise look like a query that ran and matched nothing.
+    """
+    if query_filter is None:
+        if query_host is not None:
+            raise gen.ExperimentError("query_host requires query_filter")
+        return None
+    return {
+        "host": DEFAULT_QUERY_HOST if query_host is None else query_host,
+        "origin": PUBLISHER_HOST,
+        "filter": query_filter,
+    }
+
+
+def parse_query_filter_arg(text: str | None) -> dict | None:
+    """Parse the `--query-filter` CLI string as JSON, or None when the flag was not given.
+
+    Only the JSON itself here; its shape is gen.parse_query's to check, reached
+    through validate_settings. 2026-12-08: `null` is refused here rather than
+    read as the flag left out, which would run a query-less sweep with exit 0.
+    """
+    parsed = _parse_json_arg(text, "--query-filter")
+    if text is not None and parsed is None:
+        raise gen.ExperimentError("--query-filter must be a JSON object")
+    return parsed
 
 
 def validate_disconnect_duration(p: float, disconnect_duration_s: tuple[float, float] | None) -> None:
@@ -453,6 +546,41 @@ def validate_disconnect_duration(p: float, disconnect_duration_s: tuple[float, f
         )
     if p >= 1:
         raise gen.ExperimentError(f"p must be < 1 with disconnect_duration_s (the down-time fraction), got {p!r}")
+
+
+def _is_positive_number(value) -> bool:
+    """True for a finite int or float above 0 (bool excluded, as it is an int)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+
+
+def validate_disconnect_down(
+    p: float, disconnect_down: dict | None, disconnect_duration_s: tuple[float, float] | None = None
+) -> None:
+    """Reject a down-length family spec that is not {"family": "exponential", "mean_s": M}
+    or {"family": "lognormal", "mean_s": M, "sigma": S} with finite M, S > 0, one given
+    together with a down-period range, or one given with a p of 1 or more; None passes.
+
+    The range and the family are two ways to say the same thing (how long a down
+    period lasts), so both at once would leave one of them silently ignored. p < 1 for
+    the range's reason (see `validate_disconnect_duration`).
+    """
+    if disconnect_down is None:
+        return
+    if disconnect_duration_s is not None:
+        raise gen.ExperimentError("disconnect_down cannot be combined with disconnect_duration_s")
+    value = disconnect_down
+    if not isinstance(value, dict) or value.get("family") not in DISCONNECT_DOWN_FAMILIES:
+        raise gen.ExperimentError(
+            f"disconnect_down must be an object with family one of {list(DISCONNECT_DOWN_FAMILIES)}, got {value!r}"
+        )
+    keys = {"family", "mean_s", "sigma"} if value["family"] == "lognormal" else {"family", "mean_s"}
+    if set(value) != keys:
+        raise gen.ExperimentError(f"disconnect_down for {value['family']} takes exactly {sorted(keys)}, got {value!r}")
+    for key in sorted(keys - {"family"}):
+        if not _is_positive_number(value[key]):
+            raise gen.ExperimentError(f"disconnect_down {key} must be a finite number > 0, got {value[key]!r}")
+    if p >= 1:
+        raise gen.ExperimentError(f"p must be < 1 with disconnect_down (the down-time fraction), got {p!r}")
 
 
 def _onoff_ticks(workload: str, seed: int, host: int) -> list[float]:
@@ -576,14 +704,22 @@ def _probe_schedule(seed: int) -> list[dict]:
     return entries
 
 
-def _link_events(seed: int, p: float, disconnect_duration_s: tuple[float, float] | None = None) -> list[dict]:
+def _link_events(
+    seed: int,
+    p: float,
+    disconnect_duration_s: tuple[float, float] | None = None,
+    disconnect_down: dict | None = None,
+) -> list[dict]:
     """Build every link's link_down/link_up events for this (seed, p).
 
     With `disconnect_duration_s` given (2026-11-11), the outage shape of
     `_outage_link_events` instead: each link from its own rng stream under
     the purpose "outage:{a}:{b}", deliberately not the slot model's
     "link:{a}:{b}", so the two shapes never read as drawing one coupled
-    pattern. The rest of this docstring is the slot model, the default; its
+    pattern. With `disconnect_down` given (2026-12-19), the same shape and
+    stream with that family's down periods (`_outage_family_link_events`);
+    the purpose stays "outage:{a}:{b}" so every family reads the uniforms
+    the range reads. The rest of this docstring is the slot model, the default; its
     output is unchanged by the option's existence.
 
     One Bernoulli(p) draw per link per DISCONNECT_SLOT_S slot (independent
@@ -611,13 +747,16 @@ def _link_events(seed: int, p: float, disconnect_duration_s: tuple[float, float]
     one comparison (see `_outage_link_events`); p = 0 draws nothing.
     """
     events: list[dict] = []
-    if disconnect_duration_s is not None:
-        lo, hi = disconnect_duration_s
+    if disconnect_duration_s is not None or disconnect_down is not None:
         for a, b in LINKS:
             if p == 0:
                 continue  # no outages; also keeps p = 0 from dividing by p below
             rng = _rng_for(seed, f"outage:{a}:{b}")
-            events.extend(_outage_link_events(rng, p, lo, hi, [a, b]))
+            if disconnect_duration_s is not None:
+                lo, hi = disconnect_duration_s
+                events.extend(_outage_link_events(rng, p, lo, hi, [a, b]))
+            elif disconnect_down is not None:
+                events.extend(_outage_family_link_events(rng, p, disconnect_down, [a, b]))
         events.sort(key=lambda e: (e["at"], e["nodes"][0], e["nodes"][1], e["type"]))
         # 2026-11-11 trap: evalvalid._check_link_events matches results rows to
         # events by exact `scheduled_at` and relies on one link never having two
@@ -648,6 +787,11 @@ def _link_events(seed: int, p: float, disconnect_duration_s: tuple[float, float]
     # regardless, so this ordering is for a human reader, not correctness.
     events.sort(key=lambda e: (e["at"], e["nodes"][0], e["nodes"][1], e["type"]))
     return events
+
+
+def _bw_events(bw_mbps: float) -> list[dict]:
+    """One bw_set per link at at = 0, so every link runs at `bw_mbps` from the start of the run."""
+    return [{"at": 0, "type": "bw_set", "nodes": [a, b], "bandwidth": bw_mbps} for a, b in LINKS]
 
 
 def _outage_link_events(rng, p: float, lo: float, hi: float, nodes: list[int]) -> list[dict]:
@@ -739,6 +883,89 @@ def _outage_link_events(rng, p: float, lo: float, hi: float, nodes: list[int]) -
     return events
 
 
+def _lognormal_mu(down: dict) -> float:
+    """The log-scale location that gives a lognormal of sigma `down["sigma"]` the mean `down["mean_s"]`."""
+    return math.log(down["mean_s"]) - down["sigma"] ** 2 / 2
+
+
+def _std_normal_quantile(u: float) -> float:
+    """The standard normal quantile of a uniform from rng.random(), its 0 lifted to _INV_CDF_U_MIN."""
+    return statistics.NormalDist().inv_cdf(max(u, _INV_CDF_U_MIN))
+
+
+def _family_down_s(down: dict, u: float) -> float:
+    """One down period of `down`'s family from one uniform: the inverse CDF at u, increasing in u,
+    so one uniform gives the same quantile in every family."""
+    if down["family"] == "exponential":
+        return -down["mean_s"] * math.log(1 - u)
+    return math.exp(_lognormal_mu(down) + down["sigma"] * _std_normal_quantile(u))
+
+
+def _family_residual_s(down: dict, u_length: float, u_fraction: float) -> float:
+    """The rest of the outage a link is in at a stationary start, from the two start uniforms.
+
+    The rest of an outage an observer lands in follows the equilibrium density
+    (1 - F(x)) / mean. For the exponential that is the same exponential (memoryless),
+    drawn from u_length; u_fraction is then not read, but is still drawn by the caller
+    so the stream positions do not depend on the family. For the lognormal it is, as for
+    the uniform range, a length-biased draw times a uniform position u_fraction; the
+    length-biased lognormal is the lognormal with mu + sigma^2.
+    """
+    if down["family"] == "exponential":
+        return -down["mean_s"] * math.log(1 - u_length)
+    sigma = down["sigma"]
+    return u_fraction * math.exp(_lognormal_mu(down) + sigma * sigma + sigma * _std_normal_quantile(u_length))
+
+
+def _outage_family_link_events(rng, p: float, down: dict, nodes: list[int]) -> list[dict]:
+    """One link's link_down/link_up events under the outage shape with `down`'s family, 0 < p < 1.
+
+    `_outage_link_events` with the uniform draw of each down period replaced by
+    `_family_down_s` and the start residual by `_family_residual_s`; the up periods
+    (exponential, mean down["mean_s"]*(1-p)/p), the stationary start, the draw order
+    (four start uniforms, then one down and one up per cycle), the ms rounding, the
+    merge and the window cut are that function's. So for one seed and link, the
+    families and the range read the same uniforms at the same positions, and with equal
+    means their up periods are equal.
+
+    The uniform range keeps its own function, untouched, so the events of every run made
+    with it stay byte for byte what they were; this one copies its tail.
+    """
+    mean_up_s = down["mean_s"] * (1 - p) / p
+    u_state, u_length, u_fraction, u_up = rng.random(), rng.random(), rng.random(), rng.random()
+    downs: list[tuple[float, float]] = []
+    t = WINDOW_START_S
+    if u_state < p:
+        residual_s = _family_residual_s(down, u_length, u_fraction)
+        downs.append((t, t + residual_s))
+        t += residual_s
+    t += -mean_up_s * math.log(1 - u_up)
+    while t < WINDOW_END_S:
+        down_s = _family_down_s(down, rng.random())
+        up_s = -mean_up_s * math.log(1 - rng.random())
+        downs.append((t, t + down_s))
+        t += down_s + up_s
+
+    merged: list[list[float]] = []
+    for start, end in downs:
+        start_r, end_r = round(start, OUTAGE_AT_DECIMALS), round(end, OUTAGE_AT_DECIMALS)
+        if end_r <= start_r:
+            continue
+        if merged and start_r <= merged[-1][1]:
+            merged[-1][1] = end_r
+            continue
+        merged.append([start_r, end_r])
+
+    events: list[dict] = []
+    for start_r, end_r in merged:
+        if start_r >= WINDOW_END_S:
+            break
+        events.append({"at": start_r, "type": "link_down", "nodes": list(nodes)})
+        if end_r < WINDOW_END_S:
+            events.append({"at": end_r, "type": "link_up", "nodes": list(nodes)})
+    return events
+
+
 def build_experiment(
     p: float,
     seed: int,
@@ -756,6 +983,12 @@ def build_experiment(
     state_poll_decider: dict | None = None,
     workload: str = DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
+    disconnect_down: dict | None = None,
+    bw_mbps: float | None = None,
+    sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
 ) -> dict:
     """Build the one `semindex.gen` experiment description this (p, seed, stage) run needs.
 
@@ -805,7 +1038,23 @@ def build_experiment(
     outage shape (see `_outage_link_events`), where p is the down-time
     fraction and must be < 1; it changes only `events` and writes no key of
     its own (the events are explicit, and evalrun's meta.json records the
-    range). The defaults give stage 1's schedule and agent configs, byte for byte.
+    range). `disconnect_down` (2026-12-19), {"family": "exponential", "mean_s": M}
+    or {"family": "lognormal", "mean_s": M, "sigma": S}, is the outage shape with that
+    family's down periods of mean M s instead of the range (see
+    `_outage_family_link_events`); it cannot be combined with the range, needs p < 1,
+    and like the range changes only `events` and writes no key of its own.
+    `bw_mbps` (2026-12-08), a link rate in Mbps, prepends one bw_set
+    per link at at = 0 so every link is rate-limited for the whole run; like
+    the range it changes only `events` and writes no key of its own, and None
+    schedules no bw_set at all. `sync_mode` (2026-12-08), "full" to have every
+    agent page each neighbor's whole index once per poll instead of polling its
+    state (ADR 0006), is written only when "full"; None or "diff" writes nothing.
+    `body_bytes` (2026-12-08) gives each of h0's records a body of its own of that
+    many bytes, put at the record's time (ADR 0007), and `query_filter` with
+    `query_host` (default DEFAULT_QUERY_HOST) has that host's agent fetch the body
+    of every h0 record it stores that matches the filter, and requires
+    `body_bytes`; each is written only when given.
+    The defaults give stage 1's schedule and agent configs, byte for byte.
 
     2026-10-29: the agents' own synchronous default changed from SQLite's FULL
     (no PRAGMA issued) to NORMAL. Files generated without `store_synchronous`
@@ -815,6 +1064,7 @@ def build_experiment(
     """
     _validate_p(p)
     validate_disconnect_duration(p, disconnect_duration_s)
+    validate_disconnect_down(p, disconnect_down, disconnect_duration_s)
     validate_settings(
         k,
         state_poll_interval_choices_s,
@@ -826,6 +1076,11 @@ def build_experiment(
         state_poll_choice_redecide=state_poll_choice_redecide,
         state_poll_decider=state_poll_decider,
         workload=workload,
+        bw_mbps=bw_mbps,
+        sync_mode=sync_mode,
+        body_bytes=body_bytes,
+        query_filter=query_filter,
+        query_host=query_host,
     )
     name = f"{stage}_p{_format_p_fixed(p)}_seed{seed}"
     schedule = {str(host): _record_schedule(host, seed, k, workload) for host in RECORD_ORIGIN_HOSTS}
@@ -852,7 +1107,10 @@ def build_experiment(
         },
         "schedule": schedule,
         "probes": {str(PROBE_HOST): _probe_schedule(seed)},
-        "events": _link_events(seed, p, disconnect_duration_s),
+        # 2026-12-08: the bw_set events lead, at at = 0, and are left out
+        # entirely without a rate, so a run made without one keeps the events
+        # (and so the bytes) it had before the rate could be set.
+        "events": ([] if bw_mbps is None else _bw_events(bw_mbps)) + _link_events(seed, p, disconnect_duration_s, disconnect_down),
         "stop_at_s": AGENT_STOP_AT_S,
         "counters_snapshot_at_s": list(AGENT_COUNTERS_SNAPSHOT_AT_S),
     }
@@ -888,6 +1146,17 @@ def build_experiment(
     # its bytes.
     if state_poll_decider is not None:
         raw["state_poll_decider"] = state_poll_decider
+    # 2026-12-08: written only for "full", the redecide knob's rule, so a run made
+    # without full mode stays byte for byte what this module generated before.
+    if sync_mode == "full":
+        raw["sync_mode"] = "full"
+    # 2026-12-08: both only when given, so a run made without them stays byte for
+    # byte what this module generated before.
+    if body_bytes is not None:
+        raw["body_bytes"] = body_bytes
+    query = _query(query_filter, query_host)
+    if query is not None:
+        raw["query"] = query
     return raw
 
 
@@ -908,6 +1177,12 @@ def generate_run(
     state_poll_decider: dict | None = None,
     workload: str = DEFAULT_WORKLOAD,
     disconnect_duration_s: tuple[float, float] | None = None,
+    disconnect_down: dict | None = None,
+    bw_mbps: float | None = None,
+    sync_mode: str | None = None,
+    body_bytes: int | None = None,
+    query_filter: dict | None = None,
+    query_host: int | None = None,
 ) -> list[str]:
     """Build and write one run's experiment description, ReCefore YAML and agent configs.
 
@@ -932,7 +1207,8 @@ def generate_run(
     `k`, `state_poll_interval_choices_s`, `state_poll_choice_jitter_frac`,
     `max_in_flight_per_neighbor`, `store_synchronous`, `state_poll_policy`,
     `state_poll_rule`, `state_poll_choice_redecide`, `state_poll_decider`,
-    `workload` and `disconnect_duration_s` are passed straight to `build_experiment`.
+    `workload`, `disconnect_duration_s`, `disconnect_down`, `bw_mbps`, `sync_mode`, `body_bytes`,
+    `query_filter` and `query_host` are passed straight to `build_experiment`.
 
     Returns every path written, experiment description first.
     """
@@ -952,6 +1228,12 @@ def generate_run(
         state_poll_decider=state_poll_decider,
         workload=workload,
         disconnect_duration_s=disconnect_duration_s,
+        disconnect_down=disconnect_down,
+        bw_mbps=bw_mbps,
+        sync_mode=sync_mode,
+        body_bytes=body_bytes,
+        query_filter=query_filter,
+        query_host=query_host,
     )
     gen.parse_experiment(raw)  # raises gen.ExperimentError before any filesystem write
 
@@ -975,7 +1257,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=float,
         required=True,
         help="per-link disconnect probability: per 5 s slot for the slot model, "
-        "the long-run down-time fraction (< 1) with --disconnect-duration-s",
+        "the long-run down-time fraction (< 1) with --disconnect-duration-s or --disconnect-down",
     )
     parser.add_argument("--seed", type=int, required=True, help="seed for every random draw in this run")
     parser.add_argument("--stage", type=str, required=True, help="stage label, used only in the run's name/group")
@@ -1060,7 +1342,78 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="down periods uniform on [LO, HI] s with exponential up periods (p = down-time fraction); "
         "omit for the 5 s slot model",
     )
+    add_disconnect_down_args(parser)
+    parser.add_argument(
+        "--bw-mbps",
+        type=float,
+        default=None,
+        dest="bw_mbps",
+        help="rate-limit every link to this many Mbps from the start of the run; omit for no limit",
+    )
+    parser.add_argument(
+        "--sync-mode",
+        choices=("diff", "full"),
+        default=None,
+        dest="sync_mode",
+        help="full: page each neighbor's whole index every poll instead of fetching only what is missing; "
+        "omit for diff; not with --poll-policy/--poll-rule/--choice-redecide/--poll-decider",
+    )
+    add_body_and_query_args(parser)
     return parser.parse_args(argv)
+
+
+def add_disconnect_down_args(parser: argparse.ArgumentParser) -> None:
+    """Add --disconnect-down, --disconnect-mean-s and --disconnect-lognormal-sigma to `parser`,
+    so both CLIs spell and document them the same way."""
+    parser.add_argument(
+        "--disconnect-down",
+        choices=DISCONNECT_DOWN_FAMILIES,
+        default=None,
+        dest="disconnect_down",
+        help="down periods from this family (mean --disconnect-mean-s) with exponential up periods "
+        "(p = down-time fraction); not with --disconnect-duration-s",
+    )
+    parser.add_argument(
+        "--disconnect-mean-s",
+        type=float,
+        default=None,
+        dest="disconnect_mean_s",
+        help="mean down period (s) of --disconnect-down",
+    )
+    parser.add_argument(
+        "--disconnect-lognormal-sigma",
+        type=float,
+        default=None,
+        dest="disconnect_lognormal_sigma",
+        help="log-scale sigma of --disconnect-down lognormal",
+    )
+
+
+def add_body_and_query_args(parser: argparse.ArgumentParser) -> None:
+    """Add --body-bytes, --query-filter and --query-host to `parser`, so every CLI
+    that takes them spells and documents them the same way."""
+    parser.add_argument(
+        "--body-bytes",
+        type=int,
+        default=None,
+        dest="body_bytes",
+        help=f"give each h0 record its own body of this many bytes (1..{gen.BODY_BYTES_MAX}), put at the "
+        "record's time; omit for the one shared body",
+    )
+    parser.add_argument(
+        "--query-filter",
+        default=None,
+        dest="query_filter",
+        help='attrs as JSON, e.g. \'{"zone": "zone1"}\': the query host fetches the body of every h0 record '
+        "it stores that matches; requires --body-bytes; omit for no query",
+    )
+    parser.add_argument(
+        "--query-host",
+        type=int,
+        default=None,
+        dest="query_host",
+        help=f"the host whose agent runs the query (default h{DEFAULT_QUERY_HOST}); only with --query-filter",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1083,6 +1436,14 @@ def main(argv: list[str] | None = None) -> int:
             state_poll_decider=parse_poll_decider_arg(args.poll_decider),
             workload=args.workload,
             disconnect_duration_s=parse_disconnect_duration_arg(args.disconnect_duration_s),
+            disconnect_down=parse_disconnect_down_args(
+                args.disconnect_down, args.disconnect_mean_s, args.disconnect_lognormal_sigma
+            ),
+            bw_mbps=args.bw_mbps,
+            sync_mode=args.sync_mode,
+            body_bytes=args.body_bytes,
+            query_filter=parse_query_filter_arg(args.query_filter),
+            query_host=args.query_host,
         )
     except gen.ExperimentError as exc:
         print(f"semindex.evalgen: {exc}", file=sys.stderr)
