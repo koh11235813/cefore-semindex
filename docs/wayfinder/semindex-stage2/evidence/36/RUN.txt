@@ -31,3 +31,6 @@ PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
     --share-dir /home/lab_shared/ev36-runs/_share --store35 /home/lab_shared/ev35-runs \
     --records35 /home/lab_shared/ev35-ana/records.csv --out /home/lab_shared/ev36-ana/out \
     | tee /home/lab_shared/ev36-ana/ana36.out
+
+4. Figures (no root; drawn from the committed CSVs, matplotlib 3.11.2 with the IPAGothic font):
+  python3 -B $E/36/fig36.py $E/36/results/cells.csv $E/36/results/pairs.csv $E/36/results

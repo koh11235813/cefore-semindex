@@ -66,7 +66,10 @@ def count(store, records, stages):
         if r["match"].lower() != "true":
             continue
         created = float(r["created_s"])
-        stored, fetched = (float(r[k]) if r[k] else float("inf") for k in ("stored_latency_s", "fetched_latency_s"))
+        stored, fetched = (
+            float(r[k]) if r[k] else float("inf")
+            for k in ("stored_latency_s", "fetched_latency_s")
+        )
         for D in (20, 30):
             if created > 130 - D:
                 continue
@@ -79,7 +82,9 @@ def count(store, records, stages):
                 c["ok"][i] += 1
                 continue
             c["unreached"][i] += 1
-            longest = max(up_stretches(events[run], created + stored, created + D), default=0.0)
+            longest = max(
+                up_stretches(events[run], created + stored, created + D), default=0.0
+            )
             c["path_up"][i] += longest >= STRETCH_S
     return cells
 
@@ -98,21 +103,40 @@ def verdicts(R):
     r = {arm: R[arm, 20] for arm in ARMS}
     lines, passing = [], []
     for s in SHARES[1:]:
-        ok, miss, found = (minus(r[f"s{s}"][k], r["s0"][k]) for k in ("ok", "unreached", "found"))
+        ok, miss, found = (
+            minus(r[f"s{s}"][k], r["s0"][k]) for k in ("ok", "unreached", "found")
+        )
         back = ok[1] > 0 and miss[2] < 0
-        word = "kept" if found[1] > -MARGIN else "lost" if found[2] < -MARGIN else "undecided"
-        lines.append(f"Z1 {s} %: the share brings the body back: {'yes' if back else 'not shown'} (ok {show(ok)}, unreached {show(miss)})")
-        lines.append(f"Z2 {s} %: discovery: {word}, {'lower' if found[2] < 0 else 'no loss shown'} {show(found)}")
+        word = (
+            "kept"
+            if found[1] > -MARGIN
+            else "lost"
+            if found[2] < -MARGIN
+            else "undecided"
+        )
+        lines.append(
+            f"Z1 {s} %: the share brings the body back: {'yes' if back else 'not shown'} (ok {show(ok)}, unreached {show(miss)})"
+        )
+        lines.append(
+            f"Z2 {s} %: discovery: {word}, {'lower' if found[2] < 0 else 'no loss shown'} {show(found)}"
+        )
         if back:
             passing.append((s, word))
     kept = [s for s, word in passing if word == "kept"]
     if kept:
         z0 = f"yes, from {kept[0]} %"
     elif passing:
-        z0 = "only with a loss of discovery that is large or undecided (" + ", ".join(f"{s} %: {w}" for s, w in passing) + ")"
+        z0 = (
+            "only with a loss of discovery that is large or undecided ("
+            + ", ".join(f"{s} %: {w}" for s, w in passing)
+            + ")"
+        )
     else:
         z0 = "not shown at any share up to 80 %"
-    lines.insert(0, f"Z0 a share brings 16 KiB bodies back without a large loss of discovery: {z0}")
+    lines.insert(
+        0,
+        f"Z0 a share brings 16 KiB bodies back without a large loss of discovery: {z0}",
+    )
     for s in SHARES:
         lines.append(
             f"ref {s} % - diff sync of evidence/35: ok {show(minus(r[f's{s}']['ok'], r['dn35']['ok']))}, "
@@ -141,7 +165,10 @@ def flow(share_dir):
                 if c[1] == "tc" and c[4] == "5:10":
                     ports[c[2], c[3]].append((float(c[0]), int(c[5])))
             busiest = max(ports.values(), key=lambda v: v[-1][1] - v[0][1])
-            rates_kbps += [(b1 - b0) * 8 / 1000 / (t1 - t0) for (t0, b0), (t1, b1) in zip(busiest, busiest[1:])]
+            rates_kbps += [
+                (b1 - b0) * 8 / 1000 / (t1 - t0)
+                for (t0, b0), (t1, b1) in zip(busiest, busiest[1:])
+            ]
         v = np.array(rates_kbps)
         lines.append(
             f"{s} %: body class sending in {np.mean(v > 0):.0%} of samples, median {np.median(v[v > 0]) if (v > 0).any() else 0:.1f} kbps then, "
@@ -152,7 +179,9 @@ def flow(share_dir):
 
 def main():
     """Read both sweeps, write the two tables, print the verdicts."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     for name in ("store", "records", "share-dir", "store35", "records35", "out"):
         ap.add_argument(f"--{name}", required=True)
     a = ap.parse_args()
@@ -160,7 +189,10 @@ def main():
         # spec.md: such a run is moved away and redone, whatever it scored.
         ap.error(f"runs with a stall must be redone first: {bad}")
     cells = {}
-    for which, store, records in (("36", a.store, a.records), ("35", a.store35, a.records35)):
+    for which, store, records in (
+        ("36", a.store, a.records),
+        ("35", a.store35, a.records35),
+    ):
         stages = {stage: arm for arm, (w, stage) in ARMS.items() if w == which}
         for (stage, D), c in count(store, records, set(stages)).items():
             cells[stages[stage], D] = c
@@ -174,12 +206,24 @@ def main():
         f"{a.out}/cells.csv",
         ["arm", "stage", "deadline_s", "n_targets", "quantity", "value", "lo", "hi"],
         (
-            [arm, ARMS[arm][1], D, int(cells[arm, D]["n"].sum()), q, float(pt), *map(float, np.percentile(b, [2.5, 97.5]))]
+            [
+                arm,
+                ARMS[arm][1],
+                D,
+                int(cells[arm, D]["n"].sum()),
+                q,
+                float(pt),
+                *map(float, np.percentile(b, [2.5, 97.5])),
+            ]
             for arm, D in sorted(R)
             for q, (pt, b) in R[arm, D].items()
         ),
     )
-    pairs = [(f"s{s}", "s0") for s in SHARES[1:]] + [(f"s{s}", "dn35") for s in SHARES] + [("s0", "fn35"), ("s20", "fe35")]
+    pairs = (
+        [(f"s{s}", "s0") for s in SHARES[1:]]
+        + [(f"s{s}", "dn35") for s in SHARES]
+        + [("s0", "fn35"), ("s20", "fe35")]
+    )
     write(
         f"{a.out}/pairs.csv",
         ["deadline_s", "pair", "quantity", "diff", "lo", "hi"],
