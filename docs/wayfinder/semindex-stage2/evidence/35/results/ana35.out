@@ -1,0 +1,53 @@
+chunk window 8
+Y0 the guarantee costs more discovery as bodies grow: yes (per doubling -0.007 [-0.011, -0.003])
+Y1 512 B: discovery under the guarantee: kept, no loss shown +0.037 [+0.009, +0.063]
+Y1 4096 B: discovery under the guarantee: kept, no loss shown +0.000 [-0.053, +0.048]
+Y1 16384 B: discovery under the guarantee: kept, no loss shown -0.014 [-0.043, +0.016]
+Y1 65536 B: discovery under the guarantee: kept, no loss shown -0.003 [-0.040, +0.041]
+Y1 81920 B: discovery under the guarantee: kept, lower -0.045 [-0.083, -0.012]
+Y1 131072 B: discovery under the guarantee: kept, no loss shown -0.014 [-0.056, +0.022]
+Y2 512 B: the guarantee brings the body back: yes (ok +0.224 [+0.135, +0.328], unreached -0.187 [-0.292, -0.102])
+Y2 4096 B: the guarantee brings the body back: yes (ok +0.173 [+0.101, +0.256], unreached -0.173 [-0.255, -0.091])
+Y2 16384 B: the guarantee brings the body back: not shown (ok +0.014 [+0.000, +0.029], unreached -0.028 [-0.064, +0.006])
+Y2 65536 B: the guarantee brings the body back: not shown (ok -0.003 [-0.010, +0.000], unreached +0.000 [-0.037, +0.045])
+Y2 81920 B: the guarantee brings the body back: not shown (ok +0.000 [+0.000, +0.000], unreached -0.045 [-0.083, -0.012])
+Y2 131072 B: the guarantee brings the body back: not shown (ok +0.000 [+0.000, +0.000], unreached -0.014 [-0.056, +0.022])
+Y3 fn 4096 B: discovery against 512 B: no loss shown +0.014 [-0.014, +0.046]
+Y3 fn 16384 B: discovery against 512 B: no loss shown +0.020 [-0.030, +0.065]
+Y3 fn 65536 B: discovery against 512 B: no loss shown +0.000 [-0.067, +0.055]
+Y3 fn 81920 B: discovery against 512 B: no loss shown +0.031 [+0.000, +0.065]
+Y3 fn 131072 B: discovery against 512 B: no loss shown +0.017 [-0.020, +0.055]
+Y3 fe 4096 B: discovery against 512 B: no loss shown -0.023 [-0.054, +0.003]
+Y3 fe 16384 B: discovery against 512 B: no loss shown -0.031 [-0.075, +0.006]
+Y3 fe 65536 B: discovery against 512 B: no loss shown -0.040 [-0.084, +0.006]
+Y3 fe 81920 B: discovery against 512 B: lower -0.051 [-0.095, -0.009]
+Y3 fe 131072 B: discovery against 512 B: lower -0.034 [-0.065, -0.006]
+Y3 dn 4096 B: discovery against 512 B: no loss shown -0.006 [-0.033, +0.024]
+Y3 dn 16384 B: discovery against 512 B: no loss shown -0.011 [-0.026, +0.003]
+Y3 dn 65536 B: discovery against 512 B: no loss shown -0.031 [-0.073, +0.008]
+Y3 dn 81920 B: discovery against 512 B: lower -0.037 [-0.067, -0.008]
+Y3 dn 131072 B: discovery against 512 B: no loss shown -0.037 [-0.081, +0.000]
+s35few8b000512: body class sending in 6% of samples, median 9.1 kbps then, at or over the 20 kbps guarantee in 0% of samples
+s35few8b004096: body class sending in 15% of samples, median 24.7 kbps then, at or over the 20 kbps guarantee in 10% of samples
+s35few8b016384: body class sending in 26% of samples, median 24.7 kbps then, at or over the 20 kbps guarantee in 17% of samples
+s35few8b065536: body class sending in 29% of samples, median 24.7 kbps then, at or over the 20 kbps guarantee in 19% of samples
+s35few8b081920: body class sending in 30% of samples, median 24.7 kbps then, at or over the 20 kbps guarantee in 20% of samples
+s35few8b131072: body class sending in 29% of samples, median 24.7 kbps then, at or over the 20 kbps guarantee in 20% of samples
+s35dnw8b000512: longest host queue 17 packets, dropped 0, body class 0 of 11419530 bytes
+s35dnw8b004096: longest host queue 16 packets, dropped 0, body class 0 of 17994724 bytes
+s35dnw8b016384: longest host queue 23 packets, dropped 0, body class 0 of 33171052 bytes
+s35dnw8b065536: longest host queue 24 packets, dropped 0, body class 0 of 45786017 bytes
+s35dnw8b081920: longest host queue 26 packets, dropped 0, body class 0 of 46128421 bytes
+s35dnw8b131072: longest host queue 23 packets, dropped 0, body class 0 of 47283913 bytes
+s35few8b000512: longest host queue 9 packets, dropped 0, body class 982916 of 91027600 bytes
+s35few8b004096: longest host queue 8 packets, dropped 0, body class 6450095 of 94760944 bytes
+s35few8b016384: longest host queue 18 packets, dropped 0, body class 10879583 of 98638140 bytes
+s35few8b065536: longest host queue 14 packets, dropped 0, body class 13336218 of 101288212 bytes
+s35few8b081920: longest host queue 19 packets, dropped 0, body class 13755125 of 101338105 bytes
+s35few8b131072: longest host queue 14 packets, dropped 0, body class 13972091 of 101855586 bytes
+s35fnw8b000512: longest host queue 9 packets, dropped 0, body class 0 of 90708072 bytes
+s35fnw8b004096: longest host queue 20 packets, dropped 0, body class 0 of 92966406 bytes
+s35fnw8b016384: longest host queue 15 packets, dropped 0, body class 0 of 96242427 bytes
+s35fnw8b065536: longest host queue 17 packets, dropped 0, body class 0 of 98559578 bytes
+s35fnw8b081920: longest host queue 16 packets, dropped 0, body class 0 of 98639969 bytes
+s35fnw8b131072: longest host queue 16 packets, dropped 0, body class 0 of 99140543 bytes
