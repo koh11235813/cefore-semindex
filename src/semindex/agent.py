@@ -109,6 +109,9 @@ class AgentConfig:
     # equal; both None when the config sets no query (see _validate_query).
     query_origin: str | None = None
     query_filter: dict[str, str] | None = None
+    # How many chunk Interests a query body fetch keeps outstanding. Probe fetches
+    # always keep one, so their timing stays comparable with earlier runs.
+    body_chunk_window: int = 1
 
 
 # The SyncConfig fields an agent config may override; map.md's "時間・サ
@@ -136,6 +139,7 @@ _SYNC_OVERRIDE_KEYS: dict[str, type] = {
 _AGENT_NUMERIC_KEYS: dict[str, type] = {
     "receive_timeout_ms": int,
     "chunk_lifetime_ms": int,
+    "body_chunk_window": int,
 }
 
 _REQUIRED_KEYS = (
@@ -189,7 +193,7 @@ _FAULT_DROP_REC_ENTRY_KEYS = frozenset({"origin", "seq", "times"})
 # fetch/sync Interest time out the instant it is sent, before any reply
 # could ever arrive. All three must be strictly positive; every other
 # numeric override (e.g. state_poll_interval_s) may still legitimately be 0.
-_POSITIVE_NUMERIC_KEYS = frozenset({"receive_timeout_ms", "chunk_lifetime_ms", "interest_lifetime_ms"})
+_POSITIVE_NUMERIC_KEYS = frozenset({"receive_timeout_ms", "chunk_lifetime_ms", "interest_lifetime_ms", "body_chunk_window"})
 
 
 def _check_numeric(key: str, value, kind: type, *, positive: bool = False) -> None:
@@ -852,6 +856,7 @@ def validate_config(raw) -> AgentConfig:
         store_synchronous=store_synchronous,
         query_origin=query_origin,
         query_filter=query_filter,
+        body_chunk_window=raw.get("body_chunk_window", 1),
     )
 
 
@@ -1361,7 +1366,14 @@ class Agent:
         if self._stop_requested or self._body_fetching is not None or not self._body_queue:
             return
         item = self._body_queue.popleft()
-        self._transport.start_fetch(item["content_name"], chunk_lifetime_ms=self._config.chunk_lifetime_ms)
+        # resume: without it a body of many chunks would start over after every lost
+        # chunk, and under load might never finish.
+        self._transport.start_fetch(
+            item["content_name"],
+            chunk_lifetime_ms=self._config.chunk_lifetime_ms,
+            window=self._config.body_chunk_window,
+            resume=True,
+        )
         self._body_fetching = item
 
     def _settle_body_fetch(self, now: float) -> None:

@@ -181,6 +181,9 @@ class ExperimentSpec:
     # The one host that watches its store for the publisher's matching records and
     # fetches their bodies, or None if the key was absent (2026-12-08; see parse_query).
     query: QuerySpec | None = None
+    # How many chunks of a body the query host asks for at once, or None if the key was
+    # absent (2026-12-27; see parse_body_chunk_window).
+    body_chunk_window: int | None = None
 
 
 _TOP_LEVEL_REQUIRED = (
@@ -213,6 +216,7 @@ _TOP_LEVEL_OPTIONAL = (
     "sync_mode",
     "body_bytes",
     "query",
+    "body_chunk_window",
 )
 _TOP_LEVEL_ALLOWED = frozenset(_TOP_LEVEL_REQUIRED) | frozenset(_TOP_LEVEL_OPTIONAL)
 
@@ -233,9 +237,10 @@ BW_MBPS_MAX = 1000.0
 # the run would not run at the rate every stored artifact names.
 BW_MBPS_MIN = 0.001
 _RESTART_EVENT_REQUIRED = frozenset({"host", "downtime_s"})
-# cefputfile's default block size (tools/cefputfile/cefputfile.c in Cefore), which
-# the body puts leave unset: a body no larger than this is exactly one chunk.
-BODY_BYTES_MAX = 1024
+# The largest body the eval runs use. cefputfile splits a body into chunks of its default
+# block size, 1024 bytes, which the body puts leave unset. 2026-12-27: was 1024, one chunk.
+BODY_BYTES_MAX = 128 * 1024
+BODY_CHUNK_WINDOW_MAX = 64
 _QUERY_KEYS = ("host", "origin", "filter")
 # The one body file every per-record put reads, written next to the agent configs.
 BODY_FILE_NAME = "body.bin"
@@ -877,14 +882,27 @@ def parse_body_bytes(raw) -> int | None:
     """Validate the optional `body_bytes` top-level key (1..BODY_BYTES_MAX), or None if absent.
 
     With it, every record of the publisher names a body of its own, put at the
-    record's creation time (see `_build_body_publisher_config`). The cap keeps
-    each body one chunk under cefputfile's default block size.
+    record's creation time (see `_build_body_publisher_config`).
     """
     if raw is None:
         return None
     value = _require_int(raw, "body_bytes")
     if value < 1 or value > BODY_BYTES_MAX:
         raise ExperimentError(f"body_bytes must be in range [1, {BODY_BYTES_MAX}]")
+    return value
+
+
+def parse_body_chunk_window(raw, *, have_query: bool) -> int | None:
+    """Validate the optional `body_chunk_window` top-level key (1..BODY_CHUNK_WINDOW_MAX), or
+    None if absent: how many chunks of a body the query host asks for at once. Without a
+    query nothing would read it, so it is refused rather than ignored."""
+    if raw is None:
+        return None
+    value = _require_int(raw, "body_chunk_window")
+    if value < 1 or value > BODY_CHUNK_WINDOW_MAX:
+        raise ExperimentError(f"body_chunk_window must be in range [1, {BODY_CHUNK_WINDOW_MAX}]")
+    if not have_query:
+        raise ExperimentError("body_chunk_window requires query")
     return value
 
 
@@ -1087,6 +1105,7 @@ def parse_experiment(raw: dict) -> ExperimentSpec:
         frozenset(h for h, entries in probes.items() if entries),
         have_body_bytes=body_bytes is not None,
     )
+    body_chunk_window = parse_body_chunk_window(raw.get("body_chunk_window"), have_query=query is not None)
 
     all_at_s = [entry.at_s for entries in schedule.values() for entry in entries]
     if all_at_s and min(all_at_s) < MIN_FIRST_RECORD_MARGIN_S:
@@ -1123,6 +1142,7 @@ def parse_experiment(raw: dict) -> ExperimentSpec:
         sync_mode=sync_mode,
         body_bytes=body_bytes,
         query=query,
+        body_chunk_window=body_chunk_window,
     )
 
 
@@ -1328,6 +1348,8 @@ def _build_agent_config(spec: ExperimentSpec, host: int) -> dict:
     if spec.query is not None and host == spec.query.host:
         config["query_origin"] = _node_name(spec.query.origin)
         config["query_filter"] = dict(spec.query.filter)
+        if spec.body_chunk_window is not None:
+            config["body_chunk_window"] = spec.body_chunk_window
 
     drop_rec = spec.fault.get(host, ())
     if drop_rec:

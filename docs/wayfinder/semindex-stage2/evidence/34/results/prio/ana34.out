@@ -1,0 +1,15 @@
+W1 the guarantee alone brings the body back: yes
+W2 serving the body first adds to it: not shown
+fe-fn ok +0.252 [+0.166, +0.346]
+fe-fn found -0.021 [-0.064, +0.020]
+fe-fn unreached -0.274 [-0.364, -0.184]
+fe-fn path_up -0.148 [-0.229, -0.077]
+fe-fn no_path -0.126 [-0.188, -0.073]
+fs-fe ok -0.025 [-0.062, +0.012]
+fs-fe found -0.025 [-0.060, +0.003]
+fs-fe unreached +0.000 [-0.035, +0.035]
+fs-fe path_up +0.000 [-0.008, +0.007]
+fs-fe no_path +0.000 [-0.032, +0.033]
+s34u10fek0100: longest host queue 10 packets, dropped 0, body class 1409163 of 93189511 bytes
+s34u10fnk0100: longest host queue 9 packets, dropped 0, body class 0 of 92803431 bytes
+s34u10fsk0100: longest host queue 9 packets, dropped 0, body class 1406415 of 93023090 bytes

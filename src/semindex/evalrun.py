@@ -614,6 +614,8 @@ def _build_meta(
     body_bytes: int | None = None,
     query_filter: dict | None = None,
     query_host: int | None = None,
+    body_chunk_window: int | None = None,
+    probes: bool = True,
     recefore: str,
     recefore_rc: int,
     start_s: float,
@@ -721,6 +723,11 @@ def _build_meta(
     if query_filter is not None:
         meta["query_filter"] = query_filter
         meta["query_host"] = evalgen.DEFAULT_QUERY_HOST if query_host is None else query_host
+    # 2026-12-27: written only when given; every run made before asked for one chunk at a time.
+    if body_chunk_window is not None:
+        meta["body_chunk_window"] = body_chunk_window
+    if not probes:
+        meta["probes"] = False
     return meta
 
 
@@ -767,6 +774,8 @@ def run_one(
     body_bytes: int | None = None,
     query_filter: dict | None = None,
     query_host: int | None = None,
+    body_chunk_window: int | None = None,
+    probes: bool = True,
 ) -> RunOutcome:
     """Generate, run, store and validate one (p, seed) run; or skip it if already DONE.
 
@@ -822,6 +831,8 @@ def run_one(
             body_bytes=body_bytes,
             query_filter=query_filter,
             query_host=query_host,
+            body_chunk_window=body_chunk_window,
+            probes=probes,
         )
         yaml_path = next(path for path in generated_paths if path.endswith(".yaml"))
 
@@ -909,6 +920,8 @@ def run_one(
             body_bytes=body_bytes,
             query_filter=query_filter,
             query_host=query_host,
+            body_chunk_window=body_chunk_window,
+            probes=probes,
             recefore=recefore,
             recefore_rc=recefore_rc,
             start_s=start_s,
@@ -1001,6 +1014,8 @@ def run_all(
     body_bytes: int | None = None,
     query_filter: dict | None = None,
     query_host: int | None = None,
+    body_chunk_window: int | None = None,
+    probes: bool = True,
 ) -> list[RunOutcome]:
     """Run every (p, seed) pair in `build_run_order`'s order, logging one line per run to `out`.
 
@@ -1051,6 +1066,7 @@ def run_all(
         body_bytes=body_bytes,
         query_filter=query_filter,
         query_host=query_host,
+        body_chunk_window=body_chunk_window,
     )
     # 2026-11-11: same reasoning for the down-period range and the p < 1 rule
     # it brings, checked against every p of the grid before any run.
@@ -1118,6 +1134,8 @@ def run_all(
                 body_bytes=body_bytes,
                 query_filter=query_filter,
                 query_host=query_host,
+                body_chunk_window=body_chunk_window,
+                probes=probes,
             )
         except Exception as exc:  # noqa: BLE001 -- see docstring: one run's crash must not stop the sweep
             print(f"p={p} seed={seed} status=error error={exc!r}", file=out)
@@ -1282,6 +1300,8 @@ def main(argv: list[str] | None = None) -> int:
             body_bytes=args.body_bytes,
             query_filter=evalgen.parse_query_filter_arg(args.query_filter),
             query_host=args.query_host,
+            body_chunk_window=args.body_chunk_window,
+            probes=args.probes,
         )
     except (DirtySemindexError, gen.ExperimentError) as exc:
         print(f"semindex.evalrun: {exc}", file=sys.stderr)

@@ -1,0 +1,63 @@
+V1 index traffic squeezes the body at 100 kbps: yes
+V2 the reserved share brings the body back: yes
+V3 discovery under the share: kept (-0.003 [-0.030, +0.020], margin 0.1)
+V4 rates (kbps) where full replication retrieves less than diff sync: [30, 50, 100, 150, 200, 400, 500]
+V6 fn-fo 50 kbps: names found with body fetches - without -0.035 [-0.085, +0.006]; body traffic slows discovery: not shown
+V6 fn-fo 100 kbps: names found with body fetches - without -0.006 [-0.075, +0.068]; body traffic slows discovery: not shown
+V6 fn-fo 200 kbps: names found with body fetches - without -0.009 [-0.034, +0.011]; body traffic slows discovery: not shown
+V6 fn-fo 300 kbps: names found with body fetches - without +0.028 [+0.000, +0.061]; body traffic slows discovery: not shown
+V6 fn-fo 500 kbps: names found with body fetches - without +0.006 [-0.054, +0.058]; body traffic slows discovery: not shown
+V6 dn-do 50 kbps: names found with body fetches - without -0.005 [-0.019, +0.011]; body traffic slows discovery: not shown
+V6 dn-do 100 kbps: names found with body fetches - without -0.009 [-0.030, +0.019]; body traffic slows discovery: not shown
+V6 dn-do 200 kbps: names found with body fetches - without +0.010 [-0.025, +0.046]; body traffic slows discovery: not shown
+V6 dn-do 300 kbps: names found with body fetches - without +0.010 [-0.019, +0.041]; body traffic slows discovery: not shown
+V6 dn-do 500 kbps: names found with body fetches - without -0.005 [-0.043, +0.032]; body traffic slows discovery: not shown
+V5 p00: body misses full - diff +0.090 [+0.000, +0.183]: not shown
+V5 e10: body misses full - diff +0.279 [+0.132, +0.422]: yes
+V5 g10: body misses full - diff +0.258 [+0.121, +0.414]: yes
+s34e10dnk0100: longest host queue 18 packets, dropped 0, body class 0 of 11214231 bytes
+s34e10fnk0100: longest host queue 10 packets, dropped 0, body class 0 of 85446008 bytes
+s34e10fsk0100: longest host queue 11 packets, dropped 0, body class 1351003 of 86418404 bytes
+s34g10dnk0100: longest host queue 17 packets, dropped 0, body class 0 of 9790932 bytes
+s34g10fnk0100: longest host queue 12 packets, dropped 0, body class 0 of 80806172 bytes
+s34g10fsk0100: longest host queue 8 packets, dropped 0, body class 1034556 of 80962656 bytes
+s34p00dnk0100: longest host queue 13 packets, dropped 0, body class 0 of 11665924 bytes
+s34p00fnk0100: longest host queue 8 packets, dropped 0, body class 0 of 118679586 bytes
+s34p00fsk0100: longest host queue 9 packets, dropped 0, body class 1468390 of 119021418 bytes
+s34u10dnk0030: longest host queue 18 packets, dropped 0, body class 0 of 11477503 bytes
+s34u10dnk0050: longest host queue 18 packets, dropped 0, body class 0 of 11488178 bytes
+s34u10dnk0100: longest host queue 16 packets, dropped 0, body class 0 of 11467075 bytes
+s34u10dnk0150: longest host queue 17 packets, dropped 0, body class 0 of 11429770 bytes
+s34u10dnk0200: longest host queue 16 packets, dropped 0, body class 0 of 11448711 bytes
+s34u10dnk0300: longest host queue 12 packets, dropped 0, body class 0 of 11468883 bytes
+s34u10dnk0400: longest host queue 16 packets, dropped 0, body class 0 of 11470820 bytes
+s34u10dnk0500: longest host queue 16 packets, dropped 0, body class 0 of 11452213 bytes
+s34u10dnk1000: longest host queue 15 packets, dropped 0, body class 0 of 11448505 bytes
+s34u10dok0050: longest host queue 16 packets, dropped 0, body class 0 of 10254349 bytes
+s34u10dok0100: longest host queue 16 packets, dropped 0, body class 0 of 10219944 bytes
+s34u10dok0200: longest host queue 16 packets, dropped 0, body class 0 of 10219856 bytes
+s34u10dok0300: longest host queue 9 packets, dropped 0, body class 0 of 10236249 bytes
+s34u10dok0500: longest host queue 9 packets, dropped 0, body class 0 of 10243551 bytes
+s34u10fnk0030: longest host queue 11 packets, dropped 0, body class 0 of 31496282 bytes
+s34u10fnk0050: longest host queue 10 packets, dropped 0, body class 0 of 56169047 bytes
+s34u10fnk0100: longest host queue 9 packets, dropped 0, body class 0 of 89784063 bytes
+s34u10fnk0150: longest host queue 9 packets, dropped 0, body class 0 of 96731453 bytes
+s34u10fnk0200: longest host queue 9 packets, dropped 0, body class 0 of 98559781 bytes
+s34u10fnk0300: longest host queue 8 packets, dropped 0, body class 0 of 99113222 bytes
+s34u10fnk0400: longest host queue 8 packets, dropped 0, body class 0 of 99806677 bytes
+s34u10fnk0500: longest host queue 7 packets, dropped 0, body class 0 of 99154098 bytes
+s34u10fnk1000: longest host queue 7 packets, dropped 0, body class 0 of 99045426 bytes
+s34u10fok0050: longest host queue 9 packets, dropped 0, body class 0 of 55327814 bytes
+s34u10fok0100: longest host queue 10 packets, dropped 0, body class 0 of 89905108 bytes
+s34u10fok0200: longest host queue 8 packets, dropped 0, body class 0 of 97080330 bytes
+s34u10fok0300: longest host queue 8 packets, dropped 0, body class 0 of 97141508 bytes
+s34u10fok0500: longest host queue 7 packets, dropped 0, body class 0 of 98427889 bytes
+s34u10fsk0030: longest host queue 11 packets, dropped 0, body class 484012 of 31604165 bytes
+s34u10fsk0050: longest host queue 11 packets, dropped 0, body class 1227029 of 55465136 bytes
+s34u10fsk0100: longest host queue 9 packets, dropped 0, body class 1404115 of 90495947 bytes
+s34u10fsk0150: longest host queue 10 packets, dropped 0, body class 1406321 of 96733850 bytes
+s34u10fsk0200: longest host queue 9 packets, dropped 0, body class 1408893 of 98330122 bytes
+s34u10fsk0300: longest host queue 7 packets, dropped 0, body class 1405948 of 98687982 bytes
+s34u10fsk0400: longest host queue 7 packets, dropped 0, body class 1398265 of 99579009 bytes
+s34u10fsk0500: longest host queue 7 packets, dropped 0, body class 1410768 of 99259914 bytes
+s34u10fsk1000: longest host queue 7 packets, dropped 0, body class 1408857 of 99296712 bytes
