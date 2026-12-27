@@ -36,3 +36,5 @@ PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
     --p 0.2 --seeds 261-280 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev35-ana
   $PY -B $E/35/ana35.py --store /home/lab_shared/ev35-runs --records /home/lab_shared/ev35-ana/records.csv \
     --share-dir /home/lab_shared/ev35-runs/_share --out /home/lab_shared/ev35-ana/out | tee /home/lab_shared/ev35-ana/ana35.out
+  Result: 360/360 valid, 0 redone, 0 stalled, 2026-12-27 03:15 to 19:12 JST on mininet-debian. Scored at be9af83.
+  Figure: python3 -B $E/35/fig35.py $E/35/results/cells.csv $E/35/results
