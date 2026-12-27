@@ -19,6 +19,9 @@ PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
 2. Sweep (seeds 261-280, 100 runs, about 4.5 h, store /home/lab_shared/ev36-runs), under setsid nohup:
   sudo setsid nohup env W=$W bash $E/36/main36.sh sweep >> /home/lab_shared/ev36-sweep.log 2>&1 &
 
+   Result: 100/100 valid, 0 redone, 0 stalled. Started 2026-12-28 00:03:28, ended 04:29:26 JST, at d3b70de in
+   wt/semindex-ev36run. The smoke (80 %, seed 71) was valid with 16 ports built.
+
 3. Scoring (evidence/35's records.csv must still be at /home/lab_shared/ev35-ana):
   $PY -B $E/34/stalls34.py /home/lab_shared/ev36-runs/_share   -> move away and redo what it prints
   PYTHONPATH=$W/src $PY -B $E/29/query_ana.py --store /home/lab_shared/ev36-runs \
