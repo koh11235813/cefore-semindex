@@ -1,0 +1,36 @@
+evidence/36 commands and run log. Run from /home/lab_shared on mininet-debian.
+
+W=/home/lab_shared/wt/semindex-ev36run   (detached at the commit that adds this file, clean)
+  git -C /home/lab_shared/cefore-semindex worktree add --detach $W <commit>
+  main36.sh refuses unless W's src equals 4e8b17c (the src evidence/35 ran) and the tree is clean.
+  ReCefore stays at a54da93.
+E=$W/docs/wayfinder/semindex-stage2/evidence
+PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
+
+0. Dry run (no root):
+  bash $E/36/main36.sh --print smoke | grep -c evalrun   -> 1
+  bash $E/36/main36.sh --print sweep | grep -c evalrun   -> 100
+
+1. Smoke (dev seed 71, 80 %, about 3 min, store /home/lab_shared/ev36-smoke):
+  sudo env W=$W bash $E/36/main36.sh smoke >> /home/lab_shared/ev36-smoke.log 2>&1
+  Pass: the log says "== exit 0 : s36e8w8b016384 seed 71 share 80 ports_built 16 failed 0", and the run's
+  meta.json has validity valid true with no flags.
+
+2. Sweep (seeds 261-280, 100 runs, about 4.5 h, store /home/lab_shared/ev36-runs), under setsid nohup:
+  sudo setsid nohup env W=$W bash $E/36/main36.sh sweep >> /home/lab_shared/ev36-sweep.log 2>&1 &
+
+   Result: 100/100 valid, 0 redone, 0 stalled. Started 2026-12-28 00:03:28, ended 04:29:26 JST, at d3b70de in
+   wt/semindex-ev36run. The smoke (80 %, seed 71) was valid with 16 ports built.
+
+3. Scoring (evidence/35's records.csv must still be at /home/lab_shared/ev35-ana):
+  $PY -B $E/34/stalls34.py /home/lab_shared/ev36-runs/_share   -> move away and redo what it prints
+  PYTHONPATH=$W/src $PY -B $E/29/query_ana.py --store /home/lab_shared/ev36-runs \
+    --stages s36e0w8b016384 s36e2w8b016384 s36e4w8b016384 s36e6w8b016384 s36e8w8b016384 \
+    --p 0.2 --seeds 261-280 --deadline-s 20 30 --zone zone1 --out /home/lab_shared/ev36-ana
+  $PY -B $E/36/ana36.py --store /home/lab_shared/ev36-runs --records /home/lab_shared/ev36-ana/records.csv \
+    --share-dir /home/lab_shared/ev36-runs/_share --store35 /home/lab_shared/ev35-runs \
+    --records35 /home/lab_shared/ev35-ana/records.csv --out /home/lab_shared/ev36-ana/out \
+    | tee /home/lab_shared/ev36-ana/ana36.out
+
+4. Figures (no root; drawn from the committed CSVs, matplotlib 3.11.2 with the IPAGothic font):
+  python3 -B $E/36/fig36.py $E/36/results/cells.csv $E/36/results/pairs.csv $E/36/results
