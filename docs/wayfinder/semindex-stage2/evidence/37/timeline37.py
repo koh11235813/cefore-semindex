@@ -642,10 +642,22 @@ def plot(a):
             label="h4 がほかの record を取っていた（× は失敗）",
         ),
         Patch(color=DOWN, label="どれかの link が切れていた"),
-        Line2D(
-            [], [], marker="|", ls="", color=INK, ms=12, mew=1.5, label="run の終わり"
-        ),
     ]
+    # 2026-12-28 fix: the legend listed the run's end even when both runs ended past the plotted span
+    # and no line was drawn. Only when a lane's run ends inside the span is its line drawn.
+    if any(stop[arm] <= xmax for arm in lanes):
+        handles.append(
+            Line2D(
+                [],
+                [],
+                marker="|",
+                ls="",
+                color=INK,
+                ms=12,
+                mew=1.5,
+                label="run の終わり",
+            )
+        )
     ax.legend(
         handles=handles,
         loc="upper center",

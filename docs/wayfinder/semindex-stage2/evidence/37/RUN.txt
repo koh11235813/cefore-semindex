@@ -15,6 +15,11 @@ A=/home/lab_shared/ev37-ana
   bash $E37/main37.sh --print smoke    -> 3
   bash $E37/main37.sh --print 241 beside bash $E37/../34/main34.sh --print 241: dn is evidence/34's dn, ds and de
   are its fs and fe without --sync-mode full; besides that only the stage name and the store differ.
+  Result: 2026-12-28 JST on mininet-debian, before the smoke: nothing else was running; ReCefore at a54da93 and W at
+  9022693, both clean; wmem_default 33554432; --print gave 60 and 3 commands; for seed 241, dn differed from
+  evidence/34's dn only in the stage name, the store and the checkout, and ds from its fs also by dropping
+  --sync-mode full. de beside fe (main34.sh --print prio) was compared later the same day away from the machine,
+  with the same outcome.
 
 1. Smoke (dev seed 71, dn ds de, 3 runs, store /home/lab_shared/ev37-smoke):
   sudo env W=$W bash $E37/main37.sh smoke >> /home/lab_shared/ev37-smoke.log 2>&1
@@ -34,11 +39,12 @@ A=/home/lab_shared/ev37-ana
     --records $A/prio/records.csv --without s34u10fnk0100 --with s34u10fsk0100 --out $A/timeline
   The figure is drawn from timeline.csv alone, wherever matplotlib and the IPAGothic font are:
   python3 -B $E37/timeline37.py plot $A/timeline/timeline.csv $A/timeline/fig_timeline.png
-  Result: 2026-12-28 JST at 9022693, prio and main 60 runs each, none skipped. The rule picked seed 248 seq 110
-  out of 52 candidates: fn found it at +14.49 s and h4's log has no body_fetch line for it, so h4 never asked for
-  its body before the run ended (+25.4 s); fs found it at +19.33 s and had the body at +19.45 s. timeline.csv of
-  that commit is in results/. Later the same day the figure gained h4's fetch slot, the wait and the run's end,
-  and extract gained candidates.csv (spec.md); that version is run in 4 and replaces it.
+  Result: 2026-12-28 JST at 9022693, prio and main 60 runs each, none skipped. The extract, which compared seconds as
+  floats, picked seed 248 seq 110 out of 52 candidates (in whole ms the rule picks seed 241 seq 112; see 4): fn found
+  it at +14.49 s and h4's log has no body_fetch line for it, so h4 never asked for its body before the run ended
+  (+25.4 s); fs found it at +19.33 s and had the body at +19.45 s. Its timeline.csv went to results/ in beaace2. Later
+  the same day the figure gained h4's fetch slot, the wait and the run's end, and extract gained candidates.csv
+  (spec.md); that version is run in 4 and replaces it.
 
 3. Production (seeds 241-260 x dn ds de, 60 runs, about 2 h 40 min, store /home/lab_shared/ev37-runs), under
    setsid nohup:
@@ -69,5 +75,14 @@ A=/home/lab_shared/ev37-ana
   PYTHONPATH=$W/src $PY -B $R37/timeline37.py extract --store /home/lab_shared/ev34-prio \
     --records $A/prio/records.csv --without s34u10fnk0100 --with s34u10fsk0100 --out $A/timeline2 | tee $A/timeline2.out
   python3 -B $R37/timeline37.py plot $A/timeline2/timeline.csv $A/timeline2/fig_timeline.png   (where 2 says)
-  Expect the same record (seed 248 seq 110; ties now compared in whole ms) and an idle stretch of 0.000 s.
+  Expected the same record (seed 248 seq 110), now with ties compared in whole ms, and an idle stretch of 0.000 s.
   Its timeline.csv and candidates.csv go to results/, the timeline.csv replacing 2's.
+  Result: 2026-12-28 JST on mininet-debian, R at 75589dc. 60 runs, no INVALID; stalls34.py printed nothing; all 60
+  exit 0 and the 40 ds and de runs "ports_built 16 failed 0"; none redone (results/validity.txt). ana37's prio and
+  main cells equal evidence/34's (70 cells, checked away from the machine). The record changed: seed 241 seq 112,
+  not 248 seq 110. In whole ms four candidates are 0.5 ms from the 126.5 ms median and spec.md gives the tie to
+  the smaller seed; the first extract compared seconds as floats and missed the tie. Idle stretch 0.000 s.
+  results/ holds ana37.out, cells.csv, pairs.csv, candidates.csv, timeline.csv (241 112) and timeline2.out from
+  this step; 2's timeline.csv (248 110) stays in beaace2.
+  results/fig_timeline.png was drawn from results/timeline.csv with the plot command of 2 and the timeline37.py of
+  the commit that adds the figure, which lists the run's end in the legend only when its line is drawn.
