@@ -1,0 +1,6 @@
+without s34u10fnk0100: created 96.60 s, found +7.77 s, body +33.26 s, attempts 2, stop +33.40 s, then: served
+with s34u10fsk0100: created 96.60 s, found +7.79 s, body +7.92 s, attempts 1, stop +33.40 s, then: served
+candidates 52, median with-share discovery-to-body 0.1265 s, chosen seed 241 seq 112, 0.5 ms from it (4 candidate(s) at that distance)
+without share, of 52 candidates: first request by the deadline 18 (body by it 0), not by it 34 (asked later 20, never asked before the stop 14); median wait from discovery to the first request, never asked counting as infinite: 12.12 s
+with share, of 52 candidates: first request by the deadline 52 (body by it 52), not by it 0 (asked later 0, never asked before the stop 0); median wait from discovery to the first request, never asked counting as infinite: 0.01 s
+longest idle stretch of h4's slot while a candidate waited, before the deadline: 0.000 s

@@ -1,0 +1,9 @@
+meta.json loop (valid, flags):
+60 runs
+
+stalls34.py on ev37-runs/_share (exit 0):
+no output
+
+ev37-sweep.log: exit 0 lines 60 of 60; ds and de lines with 'ports_built 16 failed 0': 40 of 40
+
+redone runs: none
