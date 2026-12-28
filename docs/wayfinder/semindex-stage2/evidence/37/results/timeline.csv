@@ -1,0 +1,8 @@
+arm,stage,seed,seq,mark,attempt,t_s,end_s,success
+without,s34u10fnk0100,248,110,discovered,,14.492,,
+without,s34u10fnk0100,248,110,link_down,,0.000,4.396,
+without,s34u10fnk0100,248,110,link_down,,21.320,30.000,
+with,s34u10fsk0100,248,110,discovered,,19.327,,
+with,s34u10fsk0100,248,110,attempt,1,19.337,19.454,True
+with,s34u10fsk0100,248,110,link_down,,0.000,4.457,
+with,s34u10fsk0100,248,110,link_down,,21.381,30.000,
