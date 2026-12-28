@@ -20,6 +20,7 @@ A=/home/lab_shared/ev37-ana
   sudo env W=$W bash $E37/main37.sh smoke >> /home/lab_shared/ev37-smoke.log 2>&1
   Pass: 3 lines "valid=True flags=0", ds and de "ports_built 16 failed 0", and
   $PY -B $E37/../34/stalls34.py /home/lab_shared/ev37-smoke/_share prints nothing.
+  Result: 2026-12-28 JST at 9022693 on mininet-debian, 3/3 valid=True flags=0, ds and de 16 ports, no stall.
 
 2. evidence/34's records for the pairing, and the timeline's record. These read only evidence/34's stores; they
    run before the sweep so that no analysis shares the machine with a measurement.
@@ -33,10 +34,17 @@ A=/home/lab_shared/ev37-ana
     --records $A/prio/records.csv --without s34u10fnk0100 --with s34u10fsk0100 --out $A/timeline
   The figure is drawn from timeline.csv alone, wherever matplotlib and the IPAGothic font are:
   python3 -B $E37/timeline37.py plot $A/timeline/timeline.csv $A/timeline/fig_timeline.png
+  Result: 2026-12-28 JST at 9022693, prio and main 60 runs each, none skipped. The rule picked seed 248 seq 110
+  out of 52 candidates: fn found it at +14.49 s and h4's log has no body_fetch line for it, so h4 never asked for
+  its body before the run ended (+25.4 s); fs found it at +19.33 s and had the body at +19.45 s. timeline.csv of
+  that commit is in results/. Later the same day the figure gained h4's fetch slot, the wait and the run's end,
+  and extract gained candidates.csv (spec.md); that version is run in 4 and replaces it.
 
 3. Production (seeds 241-260 x dn ds de, 60 runs, about 2 h 40 min, store /home/lab_shared/ev37-runs), under
    setsid nohup:
   sudo setsid nohup env W=$W bash $E37/main37.sh sweep >> /home/lab_shared/ev37-sweep.log 2>&1 &
+  Started 2026-12-28 10:04:24 JST at 9022693 on mininet-debian, through /home/lab_shared/ev37-launch.sh, which
+  runs the same command and only reports its end.
 
 4. Validity, then scoring, once the log says "== main37 sweep finished":
   for m in /home/lab_shared/ev37-runs/s37*/p0.2/*/meta.json; do
@@ -50,5 +58,16 @@ A=/home/lab_shared/ev37-ana
   mkdir -p $A/out && $PY -B $E37/ana37.py --src e37 /home/lab_shared/ev37-runs $A/e37/records.csv \
     --src prio /home/lab_shared/ev34-prio $A/prio/records.csv --src main /home/lab_shared/ev34-all $A/main/records.csv \
     --share-dir /home/lab_shared/ev37-runs/_share --out $A/out | tee $A/out/ana37.out
-  Check: ana37's prio and main cells equal evidence/34's results/prio/cells.csv and results/cells.csv for the
-  100 kbps u10 cells, since the counting and the seed draws are evidence/34's.
+  Check, for the 100 kbps u10 cells (the counting and the seed draws are evidence/34's): ana37's prio cells equal
+  evidence/34's results/prio/cells.csv; its main fn and fs cells and the dn reference row (241-260) equal
+  results/cells.csv; its main dn cell for 241-250, from mininet-debian alone, equals results/mininet/cells.csv.
+  The timeline again, with the scripts of the commit that adds this line, from a checkout of it outside W;
+  src still comes from W:
+  R=/home/lab_shared/wt/semindex-ev37fig
+  git -C /home/lab_shared/cefore-semindex worktree add --detach $R <commit>
+  R37=$R/docs/wayfinder/semindex-stage2/evidence/37
+  PYTHONPATH=$W/src $PY -B $R37/timeline37.py extract --store /home/lab_shared/ev34-prio \
+    --records $A/prio/records.csv --without s34u10fnk0100 --with s34u10fsk0100 --out $A/timeline2 | tee $A/timeline2.out
+  python3 -B $R37/timeline37.py plot $A/timeline2/timeline.csv $A/timeline2/fig_timeline.png   (where 2 says)
+  Expect the same record (seed 248 seq 110; ties now compared in whole ms) and an idle stretch of 0.000 s.
+  Its timeline.csv and candidates.csv go to results/, the timeline.csv replacing 2's.
