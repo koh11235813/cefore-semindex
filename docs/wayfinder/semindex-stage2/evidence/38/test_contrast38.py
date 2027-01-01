@@ -24,10 +24,12 @@ def flat(per_cell):
 
 
 def test_the_seed_draws_are_evidence_34s():
+    """contrast38 resamples seeds exactly as ana34 does, so its intervals can match evidence/34's."""
     assert (c38.draws(20) == ana34.draws()).all()
 
 
 def test_a_difference_between_conditions_subtracts_the_arm_differences():
+    """A difference between conditions is one condition's arm difference minus the other's."""
     # fn - dn of unreached is 3/10 - 1/10 = 0.2 under e10 and 3/20 - 1/20 = 0.1 under p00.
     cells = flat(
         {
@@ -43,6 +45,7 @@ def test_a_difference_between_conditions_subtracts_the_arm_differences():
 
 
 def test_the_check_passes_written_values_and_names_a_wrong_one(tmp_path):
+    """The check passes values equal to evidence/34's files and names the one row that differs."""
     cells = flat(
         {
             ("u10", "fn", 100, 20): {"n": 10, "ok": 5},
@@ -75,12 +78,14 @@ def test_the_check_passes_written_values_and_names_a_wrong_one(tmp_path):
 
 
 def test_the_reading_names_the_side_of_zero():
+    """An interval above 0 reads larger, below 0 smaller, and one across 0 not shown."""
     assert c38.reading(0.01, 0.2) == "larger"
     assert c38.reading(-0.2, -0.01) == "smaller"
     assert c38.reading(-0.01, 0.2) == "not shown"
 
 
 def test_the_answer_lists_only_the_pairs_whose_interval_leaves_zero():
+    """The answer names only the pairs read larger or smaller, and says so when there is none."""
     words = dict.fromkeys(c38.PAIRS, "not shown")
     words["e10", "p00"] = "larger"
     words["g10", "u10"] = "smaller"
@@ -95,6 +100,7 @@ def test_the_answer_lists_only_the_pairs_whose_interval_leaves_zero():
 
 
 def test_only_the_pairs_spec_md_corrects_carry_bonferroni_bounds():
+    """Only the twelve rows spec.md corrects (S and R, D = 20 s, seeds 241-260) carry Bonferroni bounds."""
     counts = {"n": 10, "found": 8, "ok": 5, "unreached": 3, "path_up": 2, "no_path": 1}
     cells = flat(
         {
