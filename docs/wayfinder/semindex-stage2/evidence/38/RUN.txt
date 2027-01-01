@@ -1,0 +1,42 @@
+evidence/38 run log and commands. No Mininet and no Cefore: the scripts only read evidence/34's runs,
+on mininet-debian where its store is. Nothing here needs root.
+
+W=/home/lab_shared/wt/semindex-ev38   (detached at the commit that adds this file, clean; its src is 0dc60a4)
+  git -C /home/lab_shared/cefore-semindex fetch fork claude/project-thread-5921dr-ev38
+  git -C /home/lab_shared/cefore-semindex worktree add --detach $W FETCH_HEAD
+E38=$W/docs/wayfinder/semindex-stage2/evidence/38
+PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
+A=/home/lab_shared/ev38-ana
+The store and records are the ones evidence/34 scored with (its RUN.txt, "Scoring"): the merged store
+/home/lab_shared/ev34-all, and /home/lab_shared/ev34-ana/p02/records.csv and /home/lab_shared/ev34-ana/p0/records.csv.
+
+0. Tests:
+  $PY -m pytest -q -p no:cacheprovider $E38/test_contrast38.py   -> 6 passed (5 at d2a72d1)
+
+1. Per-seed counts:
+  mkdir -p $A && $PY -B $E38/seedcounts38.py --store /home/lab_shared/ev34-all \
+    --records /home/lab_shared/ev34-ana/p02/records.csv /home/lab_shared/ev34-ana/p0/records.csv > $A/seedcounts.csv
+
+2. The check against evidence/34's written results, then the contrasts:
+  $PY -B $E38/contrast38.py $A/seedcounts.csv --check $E38/../34/results --out $A | tee $A/contrast38.out
+  Expected: the first line starts with "check:". Otherwise it stops with the mismatches and writes no contrast.
+  If it stops because the records do not reach every run, rebuild them with evidence/34's scoring command
+  (query_ana.py, once per p) over /home/lab_shared/ev34-all with PYTHONPATH=$W/src, into $A/p02 and $A/p0,
+  and repeat 1 and 2 with those.
+
+3. Copy seedcounts.csv, contrasts.csv and contrast38.out into $E38/results/ and commit them. Then, from another
+  checkout, contrast38.py on results/seedcounts.csv must print the same lines and write the same contrasts.csv,
+  byte for byte.
+
+4. How far the readings lean on 20 seeds (spec.md's 2027-01-01 note); runs anywhere, from the committed counts:
+  $PY -B $E38/smallsample38.py $E38/results/seedcounts.csv > $E38/results/smallsample38.out
+
+Results
+- 2027-01-01 ~15:11 JST, mininet-debian, W at d2a72d1: nothing else was running. 0 gave 5 passed. 2 printed
+  "check:" with all 2712 rows matching evidence/34's results to 4 decimals; no record was missing and none
+  was rebuilt. 3 committed as 6bc5748; in the cloud checkout contrast38.py on results/seedcounts.csv
+  printed the same lines and wrote the same contrasts.csv (md5 59d26c08...).
+- 2027-01-01, cloud checkout: contrast38.py now writes lo_adj/hi_adj only on the twelve pairs spec.md
+  corrects. Rerun of 2 on results/seedcounts.csv: the check passed again, contrast38.out is byte-identical,
+  the first eight columns of contrasts.csv are identical on every row, and lo_adj/hi_adj went blank on the
+  other 744 rows with no kept value changed. 4 written then.

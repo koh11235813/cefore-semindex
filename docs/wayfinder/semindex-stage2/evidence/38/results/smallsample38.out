@@ -1,0 +1,13 @@
+pair: point, percentile 95 % | t 95 % | percentile Bonferroni 6 | t Bonferroni 6
+squeeze u10-p00: +0.065, [-0.023, +0.166] not shown | [-0.042, +0.172] not shown | [-0.050, +0.217] not shown | [-0.085, +0.215] not shown
+squeeze e10-p00: +0.153, [+0.068, +0.248] larger | [+0.055, +0.251] larger | [+0.041, +0.282] larger | [+0.015, +0.291] larger
+squeeze g10-p00: +0.140, [+0.058, +0.231] larger | [+0.045, +0.235] larger | [+0.030, +0.263] larger | [+0.006, +0.274] larger
+squeeze e10-u10: +0.088, [-0.016, +0.189] not shown | [-0.025, +0.201] not shown | [-0.057, +0.222] not shown | [-0.071, +0.247] not shown
+squeeze g10-u10: +0.075, [-0.017, +0.176] not shown | [-0.030, +0.181] not shown | [-0.039, +0.215] not shown | [-0.073, +0.224] not shown
+squeeze g10-e10: -0.013, [-0.071, +0.050] not shown | [-0.081, +0.055] not shown | [-0.091, +0.082] not shown | [-0.108, +0.083] not shown
+share effect u10-p00: +0.092, [+0.026, +0.171] larger | [+0.011, +0.173] larger | [+0.002, +0.200] larger | [-0.022, +0.206] not shown
+share effect e10-p00: +0.130, [+0.061, +0.210] larger | [+0.049, +0.212] larger | [+0.043, +0.242] larger | [+0.016, +0.245] larger
+share effect g10-p00: +0.130, [+0.048, +0.220] larger | [+0.034, +0.225] larger | [+0.027, +0.267] larger | [-0.005, +0.264] not shown
+share effect e10-u10: +0.038, [-0.036, +0.106] not shown | [-0.040, +0.117] not shown | [-0.056, +0.132] not shown | [-0.072, +0.149] not shown
+share effect g10-u10: +0.037, [-0.038, +0.109] not shown | [-0.043, +0.118] not shown | [-0.061, +0.136] not shown | [-0.076, +0.151] not shown
+share effect g10-e10: -0.001, [-0.059, +0.063] not shown | [-0.068, +0.067] not shown | [-0.082, +0.090] not shown | [-0.096, +0.094] not shown
