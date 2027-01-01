@@ -1,8 +1,9 @@
 evidence/39 run log and commands. W is the clean run checkout; run from /home/lab_shared.
 
-W=/home/lab_shared/wt/semindex-ev39run   (detached at the commit that adds this file, clean; its src is 0dc60a4)
+W=/home/lab_shared/wt/semindex-ev39run   (detached at 8317b4b, clean; its src is 0dc60a4; the smoke, the sweep,
+  every redo and the scoring run from it)
   git -C /home/lab_shared/cefore-semindex fetch fork claude/project-thread-5921dr-ev39
-  git -C /home/lab_shared/cefore-semindex worktree add --detach $W FETCH_HEAD
+  git -C /home/lab_shared/cefore-semindex worktree add --detach $W 8317b4b
   main39.sh refuses unless W's src equals 0dc60a4 and W is clean, unless ReCefore (R, default
   /home/lab_shared/cefore-emu-sslab) is at a54da93 and clean, untracked files included, and unless the
   running kernel is 6.12.111+deb13-amd64.
@@ -21,6 +22,7 @@ spec.md keeps every seed on the kernel the sweep starts on (有効な run says w
   find /home/lab_shared -maxdepth 5 -type d -regextype posix-extended \
     -regex '.*/p[0-9.]+/(28[1-9]|29[0-9]|3[01][0-9]|320)'   -> nothing
   PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -q -p no:cacheprovider $E39 $E39/../38/test_contrast38.py   -> 35 passed
+  (at 8317b4b; the tests added after it change no code and make 42)
   bash $E39/main39.sh --print          -> 380 evalrun commands
   bash $E39/main39.sh --print smoke    -> 3
   bash $E39/main39.sh --print 281 beside bash $E39/../34/main34.sh --print 241: the 8 p00, e10, g10 and u10

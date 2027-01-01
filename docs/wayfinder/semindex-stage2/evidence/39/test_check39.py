@@ -65,6 +65,21 @@ def test_every_rule_spec_md_counts_a_run_by_is_checked(tmp_path):
     ]
 
 
+def test_a_share_missing_a_port_and_an_undetermined_tree_are_reported(tmp_path):
+    """share_watch.sh writes no line for a port it never reached, and evalrun records an
+    "error: ..." string when git cannot tell whether a tree is clean."""
+    make_run(tmp_path, "fn")
+    _, fs_tsv = make_run(tmp_path, "fs", ports=15)
+    dn, _ = make_run(
+        tmp_path, "dn", recefore_git_dirty="error: fatal: detected dubious ownership"
+    )
+    bad, _ = check39.problems(str(tmp_path), check39.SMOKE)
+    assert bad == [
+        f"{fs_tsv}: share built on 15 ports, 0 failed",
+        f"{dn}: recefore_git_dirty error: fatal: detected dubious ownership",
+    ]
+
+
 def test_missing_and_extra_runs_and_samples_are_reported(tmp_path):
     """A run not yet DONE, a run without samples, and a run or sample file outside the design."""
     make_run(tmp_path, "fn")

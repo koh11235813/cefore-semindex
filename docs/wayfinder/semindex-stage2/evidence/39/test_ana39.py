@@ -247,6 +247,59 @@ def test_a_k_gap_above_0_on_the_percentile_interval_alone_does_not_pass():
     )
 
 
+SKEWED = (292, 298, 318)
+
+
+def test_a_k_gap_above_0_on_the_t_interval_alone_does_not_pass():
+    """The mirror case: three seeds far the other way skew the resamples, so the t lower end lies
+    above 0 and the percentile one below, and K1 does not pass."""
+
+    def counts_of(fam, arm, seed):
+        """n 40; fn misses 1 more with no path under e10 (5 fewer on three seeds) and 4 more under g10."""
+        if arm == "dn":
+            return counts(36, 34, 2, 0, n=40)
+        more = {"e10": -5 if seed in SKEWED else 1, "g10": 4}.get(fam, 0)
+        return counts(36, 8 - more, 14, 14 + more, n=40)
+
+    cells = cells_from(counts_of)
+    (plo, _), (tlo, _) = ana39.squeeze_gap(cells, "e10")[1]
+    assert plo < 0 < tlo
+    lines = ana39.verdicts(cells)
+    assert [word(x) for x in lines[:2]] == ["does not pass", "passes"]
+    assert lines[-2] == (
+        "ANSWER K: only K2 (g10) passed; the two shapes are not confirmed together"
+    )
+
+
+def test_a_path_up_part_above_0_on_the_t_interval_alone_is_not_a_rise():
+    """The same skew in e10's path_up part while unreached rises by 4 on every seed: K1 and K2
+    pass, but K is not called a squeeze."""
+
+    def counts_of(fam, arm, seed):
+        """n 40; fn misses 4 more under e10 and g10, under e10 with 1 more of all misses while the
+        path was up (5 fewer on three seeds)."""
+        if arm == "dn":
+            return counts(36, 34, 2, 0, n=40)
+        if fam == "e10":
+            more = -5 if seed in SKEWED else 1
+            return counts(36, 4, 14 + more, 18 - more, n=40)
+        if fam == "g10":
+            return counts(36, 4, 18, 14, n=40)
+        return counts(36, 8, 14, 14, n=40)
+
+    cells = cells_from(counts_of)
+    (plo, _), (tlo, _) = ana39.squeeze_gap(cells, "e10", "path_up")[1]
+    assert plo < 0 < tlo
+    lines = ana39.verdicts(cells)
+    assert [word(x) for x in lines[:4]] == [
+        "passes",
+        "passes",
+        "not above 0",
+        "above 0",
+    ]
+    assert lines[-2] == K_NO_SQUEEZE
+
+
 @pytest.mark.parametrize(
     ("shape", "words", "answer"),
     [
@@ -394,6 +447,52 @@ def test_e_is_read_as_evidence_34_reads_v1_to_v3(fn, fs, dn, words, answer):
     assert lines[-1] == answer
 
 
+def test_e1_above_0_on_the_percentile_interval_alone_does_not_pass():
+    """fn - dn unreached and path_up under e20 clear 0 on the percentile interval only, so E1
+    does not pass."""
+    up = [int(x) for x in "0 0 1 0 1 0 0 0 0 0 0 0 0 0 0 0 4 0 0 1".split()]
+    cells = cells_from(
+        e20_counts(
+            lambda seed: counts(16, 14 - up[seed - 281], 2 + up[seed - 281], 0),
+            fs_finding(lambda seed: 16),
+        )
+    )
+    (plo, _), (tlo, _) = ana39.e20(cells, ("fn", "dn"), "path_up")[1]
+    assert plo > 0 > tlo
+    assert ana39.verdicts(cells)[6] == "E1 both lower ends above 0 -> does not pass"
+
+
+def test_e2_above_0_on_the_percentile_interval_alone_does_not_pass():
+    """fs - fn ok under e20 clears 0, and unreached stays below it, on the percentile interval
+    only, so E2 does not pass."""
+    gain = [int(x) for x in "0 0 0 0 0 0 4 0 0 2 0 0 0 0 1 0 0 0 2 0".split()]
+    cells = cells_from(
+        e20_counts(
+            squeezed,
+            lambda seed: counts(16, 8 + gain[seed - 281], 6 - gain[seed - 281], 2),
+        )
+    )
+    (plo, _), (tlo, _) = ana39.e20(cells, ("fs", "fn"), "ok")[1]
+    assert plo > 0 > tlo
+    assert ana39.verdicts(cells)[9] == (
+        "E2 ok lower end above 0, unreached upper end below 0 -> does not pass"
+    )
+
+
+def test_e_is_read_at_20_s():
+    """At D = 30 s every e20 arm is alike, so only a reading at D = 20 s passes E1 and E2."""
+    lines = ana39.verdicts(
+        cells_from(
+            e20_counts(squeezed, fs_finding(lambda seed: 16)),
+            at_30=lambda fam, arm, seed: counts(16, 14, 2, 0),
+        )
+    )
+    assert lines[-1] == (
+        "ANSWER E: E1 passes, E2 passes, discovery loss not large; "
+        "the paper's claim holds under e20"
+    )
+
+
 def test_a_loss_of_discovery_clear_of_the_margin_on_the_percentile_interval_alone_is_undecided():
     """spec.md decides E3 on both intervals: here only the percentile lower end lies above -0.10."""
     found = [
@@ -403,6 +502,22 @@ def test_a_loss_of_discovery_clear_of_the_margin_on_the_percentile_interval_alon
     cells = cells_from(e20_counts(squeezed, fs_finding(lambda seed: found[seed - 281])))
     (plo, _), (tlo, _) = ana39.e20(cells, ("fs", "fn"), "found")[1]
     assert plo > ana39.MARGIN > tlo
+    assert ana39.verdicts(cells)[-1] == (
+        "ANSWER E: E1 passes, E2 passes, discovery loss undecided; the paper's claim holds "
+        "under e20, written with its loss of discovery undecided and its interval"
+    )
+
+
+def test_a_loss_of_discovery_beyond_the_margin_on_the_percentile_interval_alone_is_undecided():
+    """The other side of -0.10: only the percentile upper end lies below it, so the loss is not
+    called large."""
+    found = [
+        int(x)
+        for x in "15 14 14 13 13 15 15 14 13 13 14 12 14 14 14 14 14 13 12 12".split()
+    ]
+    cells = cells_from(e20_counts(squeezed, fs_finding(lambda seed: found[seed - 281])))
+    (_, phi), (_, thi) = ana39.e20(cells, ("fs", "fn"), "found")[1]
+    assert phi < ana39.MARGIN < thi
     assert ana39.verdicts(cells)[-1] == (
         "ANSWER E: E1 passes, E2 passes, discovery loss undecided; the paper's claim holds "
         "under e20, written with its loss of discovery undecided and its interval"
