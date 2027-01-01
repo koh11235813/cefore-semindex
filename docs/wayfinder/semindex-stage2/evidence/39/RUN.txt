@@ -1,0 +1,52 @@
+evidence/39 run log and commands. W is the clean run checkout; run from /home/lab_shared.
+
+W=/home/lab_shared/wt/semindex-ev39run   (detached at the commit that adds this file, clean; its src is 0dc60a4)
+  git -C /home/lab_shared/cefore-semindex fetch fork claude/project-thread-5921dr-ev39
+  git -C /home/lab_shared/cefore-semindex worktree add --detach $W FETCH_HEAD
+  main39.sh refuses unless W's src equals 0dc60a4 and W is clean, and unless ReCefore (R, default
+  /home/lab_shared/cefore-emu-sslab) is at a54da93 with no change to its tracked files.
+  Every output goes to A or to the stores, outside W, so W stays clean for main39.sh.
+E39=$W/docs/wayfinder/semindex-stage2/evidence/39
+PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
+A=/home/lab_shared/ev39-ana
+
+0. No other measurement on the machine (main39.sh also refuses while mininet, cefnetd or csmgrd runs), no
+   seed of 281-320 in any store, then a dry run and the testbed's state (no root):
+  ps -eo pid,etime,args | grep -E '[m]ain[0-9]+\.sh|[s]emindex\.evalrun|[m]ininet:|[c]efnetd|[c]smgrd'   -> nothing
+  find /home/lab_shared -maxdepth 5 -type d -regextype posix-extended \
+    -regex '.*/p[0-9.]+/(28[1-9]|29[0-9]|3[01][0-9]|320)'   -> nothing
+  PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -q -p no:cacheprovider $E39/test_ana39.py   -> 6 passed
+  bash $E39/main39.sh --print          -> 380 evalrun commands
+  bash $E39/main39.sh --print smoke    -> 3
+  bash $E39/main39.sh --print 281 beside bash $E39/../34/main34.sh --print 241: the 8 p00, e10, g10 and u10
+  commands for fn and dn differ only in the stage name, the store, the checkout and the seed.
+  uname -r; sysctl -n net.core.wmem_default; dpkg-query -W openvswitch-switch iproute2
+  and what the 2027-01-01 apt upgrade changed (/var/log/apt/history.log): evidence/34 ran before it.
+
+1. Smoke (dev seed 71, e20 x fn fs dn, 3 runs, store /home/lab_shared/ev39-smoke):
+  sudo env W=$W bash $E39/main39.sh smoke >> /home/lab_shared/ev39-smoke.log 2>&1
+  Pass: 3 lines "valid=True flags=0", fs "ports_built 16 failed 0",
+  $PY -B $E39/../34/stalls34.py /home/lab_shared/ev39-smoke/_share prints nothing, and each run's
+  experiment.json holds link_down events.
+
+2. Sweep (seeds 281-320, 380 runs, about 17 h, store /home/lab_shared/ev39-runs), under setsid nohup:
+  sudo setsid nohup env W=$W bash $E39/main39.sh sweep >> /home/lab_shared/ev39-sweep.log 2>&1 &
+  Seeds run in order, all of one seed's cells together. To stop after the run in progress:
+  touch /home/lab_shared/ev39-runs/STOP. To go on: remove it and start the same command again; DONE runs
+  are skipped.
+  Afterwards: 380 lines "valid=True flags=0" in the log, and
+  $PY -B $E39/../34/stalls34.py /home/lab_shared/ev39-runs/_share prints nothing. A stalled or invalid run is
+  moved aside (to /home/lab_shared/ev39-redone/) whatever its result, and its seed is run again with
+  SEEDS="<seed>"; the runs already DONE are skipped.
+
+3. Scoring (query_ana.py once per p, because p00 is stored under p0), then the counts and spec.md's verdicts:
+  ST="$(bash $E39/main39.sh --print 281 | grep -o "'s39[a-z0-9]*'" | tr -d "'" | sort -u)"
+  PYTHONPATH=$W/src $PY -B $E39/../29/query_ana.py --store /home/lab_shared/ev39-runs --stages $(grep -v p00 <<<"$ST") \
+    --p 0.2 --seeds 281-320 --deadline-s 20 30 --zone zone1 --out $A/p02
+  PYTHONPATH=$W/src $PY -B $E39/../29/query_ana.py --store /home/lab_shared/ev39-runs --stages $(grep p00 <<<"$ST") \
+    --p 0 --seeds 281-320 --deadline-s 20 30 --zone zone1 --out $A/p0
+  $PY -B $E39/../38/seedcounts38.py --seeds 281-320 --store /home/lab_shared/ev39-runs \
+    --records $A/p02/records.csv $A/p0/records.csv > $A/seedcounts.csv
+  $PY -B $E39/ana39.py $A/seedcounts.csv --out $A | tee $A/ana39.out
+  Copy seedcounts.csv, contrasts39.csv and ana39.out into $E39/results/ and commit them. From another
+  checkout, ana39.py on results/seedcounts.csv must print the same lines and write the same contrasts39.csv.
