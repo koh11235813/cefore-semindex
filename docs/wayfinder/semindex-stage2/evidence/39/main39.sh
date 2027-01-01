@@ -29,6 +29,8 @@
 #   bash main39.sh --print [SEED|smoke]
 #   touch <store>/STOP stops a sweep after the run in progress; remove it to run again, and the
 #   runs already DONE are skipped.
+#   A run main39.sh refuses, or one check39.py rejects, stays DONE: move it aside as RUN.txt says
+#   before running again, or the restart skips it.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,6 +43,10 @@ SHARE_WATCH="$HERE/../34/share_watch.sh"
 
 SRC_COMMIT=0dc60a403404bcce479c88f1091ccb7ad0f33036
 RECEFORE_COMMIT=a54da93
+# The kernel the sweep starts on. 2027-01-01: the apt upgrade that day installed a newer one, which
+# waits for a reboot; a reboot partway would split the seeds between two kernels, so main39.sh does
+# not start on any other. spec.md says how to go on if the kernel changes anyway.
+KERNEL=6.12.111+deb13-amd64
 
 SEEDS_ALL="$(seq 281 320)"
 E20_LAST_SEED=300
@@ -86,6 +92,15 @@ refuse_if_testbed_running() {
       exit 1
     fi
   done
+}
+
+refuse_if_other_kernel() {
+  local k
+  k=$(uname -r)
+  if [ "$k" != "$KERNEL" ]; then
+    echo "REFUSING: the running kernel is $k, not $KERNEL; see spec.md before going on." >&2
+    exit 1
+  fi
 }
 
 # cefnetd's sockets take these sysctls as they are. Below about 4.6 MB (two full port queues) its
@@ -134,8 +149,10 @@ assert_recefore_commit() {
       exit 1
       ;;
   esac
-  if [ -n "$(git -c safe.directory="$R" -C "$R" status --porcelain --untracked-files=no)" ]; then
-    echo "REFUSING: ReCefore $R has uncommitted changes to tracked files." >&2
+  # 2027-01-01 fix: untracked files were let through, but evalrun records them as recefore_git_dirty
+  # and check39.py rejects every such run, so a sweep could run for hours only to be thrown away.
+  if [ -n "$(git -c safe.directory="$R" -C "$R" status --porcelain)" ]; then
+    echo "REFUSING: ReCefore $R has uncommitted changes or untracked files." >&2
     exit 1
   fi
 }
@@ -209,7 +226,8 @@ run_cell() {
   fi
 }
 
-# Seeds outer, so a sweep stopped partway leaves whole seeds that pair across their cells.
+# Seeds outer, so the seeds finished before a stop are whole, and starting again completes the one it
+# cut: one seed's cells then ran on the same machine state, which their pairing relies on.
 sweep() {
   local seed fam arm
   for seed in $SEEDS_LIST; do
@@ -229,6 +247,7 @@ smoke() {
 
 preflight() {
   refuse_if_testbed_running
+  refuse_if_other_kernel
   refuse_if_small_buffers
   assert_src_commit
   assert_recefore_commit

@@ -85,9 +85,9 @@ def text(pt, ivs):
     return f"{pt:+.3f}, percentile [{plo:+.3f}, {phi:+.3f}], t [{tlo:+.3f}, {thi:+.3f}]"
 
 
-def squeeze_gap(cells, fam):
-    """(point, intervals) of S(fam) - S(p00) over the 40 seeds."""
-    pt, b = c38.did(cells, (fam, "p00"), *SQUEEZE, 20, SEEDS)
+def squeeze_gap(cells, fam, q="unreached"):
+    """(point, intervals) of S(fam) - S(p00) over the 40 seeds, or of the same difference in q."""
+    pt, b = c38.did(cells, (fam, "p00"), SQUEEZE[0], q, 20, SEEDS)
     return pt, intervals(pt, b, len(SEEDS))
 
 
@@ -97,14 +97,60 @@ def e20(cells, arms, q):
     return pt, intervals(pt, b, len(E20_SEEDS))
 
 
+def answer_k(passed, path_up):
+    """spec.md's sentence for K1 and K2, worded by whether both path_up parts lie above 0."""
+    if passed["K1"] and passed["K2"]:
+        if path_up:
+            return "the squeeze is larger under exponential and lognormal outages than with none"
+        # 2027-01-01 fix: K was called a squeeze on unreached alone, though unreached also holds the
+        # misses of a cut path (no_path), about 4 in 10 of evidence/38's gap; spec.md now asks path_up.
+        return (
+            "fn - dn unreached is larger under exponential and lognormal outages than with none, "
+            "but a rise while the path was up is not shown, so it is not called a squeeze"
+        )
+    if passed["K1"] or passed["K2"]:
+        one = "K1 (e10)" if passed["K1"] else "K2 (g10)"
+        return f"only {one} passed; the two shapes are not confirmed together"
+    return "evidence/38's differences were not confirmed on these seeds"
+
+
+def answer_e(squeeze, restores, cost):
+    """spec.md's reading of E1-E3, which is evidence/34's reading of V1-V3."""
+    # 2027-01-01 fix: the head said "squeeze shown" when E1 passed, even where E2 failing meant
+    # spec.md writes no squeeze; it now names the verdicts and leaves the word to the reading.
+    head = (
+        f"E1 {'passes' if squeeze else 'does not pass'}, "
+        f"E2 {'passes' if restores else 'does not pass'}, discovery loss {cost}; "
+    )
+    if not (squeeze and restores):
+        return (
+            head
+            + "the paper's claim is not shown under e20, and e20 is not called a squeeze"
+        )
+    # 2027-01-01 fix: the claim was printed only with a small loss of discovery; evidence/34 writes a
+    # large loss beside the claim, and spec.md does the same with an undecided one and its interval.
+    tail = {
+        "not large": "",
+        "large": ", written with its loss of discovery beside it",
+        "undecided": ", written with its loss of discovery undecided and its interval",
+    }
+    return head + "the paper's claim holds under e20" + tail[cost]
+
+
 def verdicts(cells):
     """spec.md's verdict lines, ending with the two ANSWER lines its rules allow."""
-    out, passed = [], {}
+    out, passed, rises = [], {}, {}
     for name, fam in (("K1", "e10"), ("K2", "g10")):
         pt, ivs = squeeze_gap(cells, fam)
         passed[name] = above(ivs)
         word = "passes" if passed[name] else "does not pass"
         out.append(f"{name} S({fam}) - S(p00): {text(pt, ivs)} -> {word}")
+    # Not a condition of K1 or K2: spec.md only lets both path_up parts decide whether K is a squeeze.
+    for name, fam in (("K1", "e10"), ("K2", "g10")):
+        pt, ivs = squeeze_gap(cells, fam, "path_up")
+        rises[name] = above(ivs)
+        word = "above 0" if rises[name] else "not above 0"
+        out.append(f"{name} path_up part, {fam} - p00: {text(pt, ivs)} -> {word}")
     e1 = [e20(cells, ("fn", "dn"), q) for q in ("unreached", "path_up")]
     e2_ok, e2_un = e20(cells, ("fs", "fn"), "ok"), e20(cells, ("fs", "fn"), "unreached")
     e3 = e20(cells, ("fs", "fn"), "found")
@@ -117,28 +163,18 @@ def verdicts(cells):
         if below(e3[1], MARGIN)
         else "undecided"
     )
+    # 2027-01-01 fix: each pass word sat on its verdict's second line, where it read as that
+    # quantity's own result; it now has a line of its own.
     out += [
         f"E1 e20 fn - dn unreached: {text(*e1[0])}",
-        f"E1 e20 fn - dn path_up: {text(*e1[1])} -> {'passes' if squeeze else 'does not pass'}",
+        f"E1 e20 fn - dn path_up: {text(*e1[1])}",
+        f"E1 both lower ends above 0 -> {'passes' if squeeze else 'does not pass'}",
         f"E2 e20 fs - fn ok: {text(*e2_ok)}",
-        f"E2 e20 fs - fn unreached: {text(*e2_un)} -> {'passes' if restores else 'does not pass'}",
+        f"E2 e20 fs - fn unreached: {text(*e2_un)}",
+        f"E2 ok lower end above 0, unreached upper end below 0 -> {'passes' if restores else 'does not pass'}",
         f"E3 e20 fs - fn found: {text(*e3)} -> {cost}",
-    ]
-    if passed["K1"] and passed["K2"]:
-        k = "the squeeze is larger under exponential and lognormal outages than with none"
-    elif passed["K1"] or passed["K2"]:
-        one = "K1 (e10)" if passed["K1"] else "K2 (g10)"
-        k = f"only {one} passed; the two shapes are not confirmed together"
-    else:
-        k = "evidence/38's differences were not confirmed on these seeds"
-    claim = squeeze and restores and cost == "not large"
-    out += [
-        f"ANSWER K: {k}",
-        (
-            f"ANSWER E: e20 squeeze {'shown' if squeeze else 'not shown'}, share "
-            f"{'restores' if restores else 'not shown to restore'}, discovery loss {cost}; "
-            f"the paper's claim {'holds' if claim else 'is not shown'} under e20"
-        ),
+        f"ANSWER K: {answer_k(passed, rises['K1'] and rises['K2'])}",
+        f"ANSWER E: {answer_e(squeeze, restores, cost)}",
     ]
     return out
 

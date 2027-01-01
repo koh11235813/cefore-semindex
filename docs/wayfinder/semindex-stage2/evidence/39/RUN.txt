@@ -3,50 +3,79 @@ evidence/39 run log and commands. W is the clean run checkout; run from /home/la
 W=/home/lab_shared/wt/semindex-ev39run   (detached at the commit that adds this file, clean; its src is 0dc60a4)
   git -C /home/lab_shared/cefore-semindex fetch fork claude/project-thread-5921dr-ev39
   git -C /home/lab_shared/cefore-semindex worktree add --detach $W FETCH_HEAD
-  main39.sh refuses unless W's src equals 0dc60a4 and W is clean, and unless ReCefore (R, default
-  /home/lab_shared/cefore-emu-sslab) is at a54da93 with no change to its tracked files.
+  main39.sh refuses unless W's src equals 0dc60a4 and W is clean, unless ReCefore (R, default
+  /home/lab_shared/cefore-emu-sslab) is at a54da93 and clean, untracked files included, and unless the
+  running kernel is 6.12.111+deb13-amd64.
   Every output goes to A or to the stores, outside W, so W stays clean for main39.sh.
 E39=$W/docs/wayfinder/semindex-stage2/evidence/39
 PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
-A=/home/lab_shared/ev39-ana
+A=/home/lab_shared/ev39-ana   (mkdir -p $A once, before 2)
+
+Do not reboot mininet-debian until check39.py reports 0 problems after the last redo (end of 2), not
+merely until main39 prints "sweep finished". A newer kernel is installed and waits for a reboot, and
+spec.md keeps every seed on the kernel the sweep starts on (有効な run says what to do if it changes anyway).
 
 0. No other measurement on the machine (main39.sh also refuses while mininet, cefnetd or csmgrd runs), no
    seed of 281-320 in any store, then a dry run and the testbed's state (no root):
   ps -eo pid,etime,args | grep -E '[m]ain[0-9]+\.sh|[s]emindex\.evalrun|[m]ininet:|[c]efnetd|[c]smgrd'   -> nothing
   find /home/lab_shared -maxdepth 5 -type d -regextype posix-extended \
     -regex '.*/p[0-9.]+/(28[1-9]|29[0-9]|3[01][0-9]|320)'   -> nothing
-  PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -q -p no:cacheprovider $E39/test_ana39.py   -> 6 passed
+  PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -q -p no:cacheprovider $E39 $E39/../38/test_contrast38.py   -> 35 passed
   bash $E39/main39.sh --print          -> 380 evalrun commands
   bash $E39/main39.sh --print smoke    -> 3
   bash $E39/main39.sh --print 281 beside bash $E39/../34/main34.sh --print 241: the 8 p00, e10, g10 and u10
   commands for fn and dn differ only in the stage name, the store, the checkout and the seed.
-  uname -r; sysctl -n net.core.wmem_default; dpkg-query -W openvswitch-switch iproute2
-  and what the 2027-01-01 apt upgrade changed (/var/log/apt/history.log): evidence/34 ran before it.
+  uname -r; uptime -s; ls /boot/vmlinuz-*   (the running kernel, the waiting one, and whether evidence/34's
+  runs on this machine, from 2026-12-25, fall within this boot)
+  sysctl net.core.rmem_default net.core.rmem_max net.core.wmem_default net.core.wmem_max
+  dpkg-query -W openvswitch-switch iproute2 mininet python3; df -h /home/lab_shared /tmp
+  git -C /home/lab_shared/cefore-emu-sslab rev-parse HEAD
+  git -C /home/lab_shared/cefore-emu-sslab status --porcelain | wc -l   -> 0 (untracked files too: meta.json
+  records recefore_git_dirty from this, check39.py rejects a run where it is true, and main39.sh refuses to start)
+  systemctl is-enabled unattended-upgrades.service apt-daily-upgrade.timer; cat /etc/apt/apt.conf.d/20auto-upgrades
+  -> if upgrades can run by themselves, ask before the sweep whether to hold them until it ends.
+  Every apt run since 2026-12-25 in /var/log/apt/history.log, and what each changed.
 
 1. Smoke (dev seed 71, e20 x fn fs dn, 3 runs, store /home/lab_shared/ev39-smoke):
   sudo env W=$W bash $E39/main39.sh smoke >> /home/lab_shared/ev39-smoke.log 2>&1
-  Pass: 3 lines "valid=True flags=0", fs "ports_built 16 failed 0",
-  $PY -B $E39/../34/stalls34.py /home/lab_shared/ev39-smoke/_share prints nothing, and each run's
-  experiment.json holds link_down events.
+  Pass: fs's log line says "ports_built 16 failed 0";
+  $PY -B $E39/check39.py --smoke /home/lab_shared/ev39-smoke ends with
+  "check39: 3 runs in the design, 0 problems; semindex commits: <W's commit> x3";
+  grep -c link_down /home/lab_shared/ev39-smoke/s39e20*/p0.2/71/*.experiment.json   -> above 0 for each run.
+  Before a failed smoke is run again, move its runs aside as in 2, or the DONE ones are skipped.
 
 2. Sweep (seeds 281-320, 380 runs, about 17 h, store /home/lab_shared/ev39-runs), under setsid nohup:
   sudo setsid nohup env W=$W bash $E39/main39.sh sweep >> /home/lab_shared/ev39-sweep.log 2>&1 &
   Seeds run in order, all of one seed's cells together. To stop after the run in progress:
   touch /home/lab_shared/ev39-runs/STOP. To go on: remove it and start the same command again; DONE runs
-  are skipped.
-  Afterwards: 380 lines "valid=True flags=0" in the log, and
-  $PY -B $E39/../34/stalls34.py /home/lab_shared/ev39-runs/_share prints nothing. A stalled or invalid run is
-  moved aside (to /home/lab_shared/ev39-redone/) whatever its result, and its seed is run again with
-  SEEDS="<seed>"; the runs already DONE are skipped.
+  are skipped. After a REFUSING stop, move the run it names aside first.
+  Afterwards, and again after every redo:
+  $PY -B $E39/check39.py /home/lab_shared/ev39-runs   -> last line "check39: 380 runs in the design, 0 problems; ..."
+  A run it names is moved aside whatever its result, and its seed is run again with SEEDS="<seed>"; the runs
+  already DONE are skipped. Move each run with its samples into a directory of its own, in the store's layout
+  (<p> is p0 for p00 and p0.2 otherwise), and note its stage, seed and reason in $A/redone.txt, outside W:
+    X=/home/lab_shared/ev39-redone/$(date +%Y%m%dT%H%M%S); mkdir -p $X/<stage>/<p>
+    mv /home/lab_shared/ev39-runs/<stage>/<p>/<seed> $X/<stage>/<p>/
+    mv /home/lab_shared/ev39-runs/_share/<stage>_seed<seed>.tsv $X/<stage>/<p>/
+    echo "<stage> seed <seed>: <reason>, moved to $X" >> $A/redone.txt
+  (A note written into W's own RUN.txt would dirty W, and main39.sh would refuse the redo.)
 
-3. Scoring (query_ana.py once per p, because p00 is stored under p0), then the counts and spec.md's verdicts:
+3. Scoring. First the store check; go no further unless its last line reports 0 problems:
+  $PY -B $E39/check39.py /home/lab_shared/ev39-runs | tee $A/check39.out
+  -> last line "check39: 380 runs in the design, 0 problems; semindex commits: <W's commit> x380"
+  Then query_ana.py once per p and seed range, because p00 is stored under p0 and e20 ran on seeds 281-300
+  only, then the counts and spec.md's verdicts:
   ST="$(bash $E39/main39.sh --print 281 | grep -o "'s39[a-z0-9]*'" | tr -d "'" | sort -u)"
-  PYTHONPATH=$W/src $PY -B $E39/../29/query_ana.py --store /home/lab_shared/ev39-runs --stages $(grep -v p00 <<<"$ST") \
-    --p 0.2 --seeds 281-320 --deadline-s 20 30 --zone zone1 --out $A/p02
-  PYTHONPATH=$W/src $PY -B $E39/../29/query_ana.py --store /home/lab_shared/ev39-runs --stages $(grep p00 <<<"$ST") \
-    --p 0 --seeds 281-320 --deadline-s 20 30 --zone zone1 --out $A/p0
+  PYTHONPATH=$W/src $PY -B $E39/../29/query_ana.py --store /home/lab_shared/ev39-runs \
+    --stages $(grep -v -e p00 -e e20 <<<"$ST") --p 0.2 --seeds 281-320 --deadline-s 20 30 --zone zone1 --out $A/p02
+  PYTHONPATH=$W/src $PY -B $E39/../29/query_ana.py --store /home/lab_shared/ev39-runs \
+    --stages $(grep e20 <<<"$ST") --p 0.2 --seeds 281-300 --deadline-s 20 30 --zone zone1 --out $A/e20
+  PYTHONPATH=$W/src $PY -B $E39/../29/query_ana.py --store /home/lab_shared/ev39-runs \
+    --stages $(grep p00 <<<"$ST") --p 0 --seeds 281-320 --deadline-s 20 30 --zone zone1 --out $A/p0
+  -> "query_ana: 240 runs scored, 0 skipped", then 60 and 0, then 80 and 0.
   $PY -B $E39/../38/seedcounts38.py --seeds 281-320 --store /home/lab_shared/ev39-runs \
-    --records $A/p02/records.csv $A/p0/records.csv > $A/seedcounts.csv
-  $PY -B $E39/ana39.py $A/seedcounts.csv --out $A | tee $A/ana39.out
-  Copy seedcounts.csv, contrasts39.csv and ana39.out into $E39/results/ and commit them. From another
-  checkout, ana39.py on results/seedcounts.csv must print the same lines and write the same contrasts39.csv.
+    --records $A/p02/records.csv $A/e20/records.csv $A/p0/records.csv > $A/seedcounts.csv
+  $PY -B $E39/ana39.py $A/seedcounts.csv --out $A 2>&1 | tee $A/ana39.out; echo "ana39 exit ${PIPESTATUS[0]}"   -> 0
+  Copy check39.out, seedcounts.csv, contrasts39.csv and ana39.out into $E39/results/, write the redo notes
+  ($A/redone.txt, or "no redo") under a Results heading here, and commit them. From another checkout, ana39.py on
+  results/seedcounts.csv must print the same lines and write the same contrasts39.csv.
