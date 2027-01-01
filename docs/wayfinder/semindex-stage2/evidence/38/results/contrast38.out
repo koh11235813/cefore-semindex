@@ -1,0 +1,25 @@
+check: 2712 rows of evidence/34's cells.csv and pairs.csv (both machines, then each) recomputed to the same 4 decimals
+squeeze (fn-dn unreached) in p00: +0.098 [+0.032, +0.169]
+squeeze (fn-dn unreached) in u10: +0.163 [+0.061, +0.275]
+squeeze (fn-dn unreached) in e10: +0.251 [+0.129, +0.374]
+squeeze (fn-dn unreached) in g10: +0.238 [+0.119, +0.359]
+squeeze (fn-dn unreached) u10-p00: +0.065 [-0.023, +0.166] not shown; Bonferroni 6 [-0.050, +0.217] not shown; machines +0.124 / +0.005 same sign
+squeeze (fn-dn unreached) e10-p00: +0.153 [+0.068, +0.248] larger; Bonferroni 6 [+0.041, +0.282] larger; machines +0.189 / +0.116 same sign
+squeeze (fn-dn unreached) g10-p00: +0.140 [+0.058, +0.231] larger; Bonferroni 6 [+0.030, +0.263] larger; machines +0.169 / +0.111 same sign
+squeeze (fn-dn unreached) e10-u10: +0.088 [-0.016, +0.189] not shown; Bonferroni 6 [-0.057, +0.222] not shown; machines +0.066 / +0.111 same sign
+squeeze (fn-dn unreached) g10-u10: +0.075 [-0.017, +0.176] not shown; Bonferroni 6 [-0.039, +0.215] not shown; machines +0.045 / +0.106 same sign
+squeeze (fn-dn unreached) g10-e10: -0.013 [-0.071, +0.050] not shown; Bonferroni 6 [-0.091, +0.082] not shown; machines -0.021 / -0.005 same sign
+ANSWER squeeze, outage against none: e10 larger, g10 larger
+ANSWER squeeze, between outage shapes: no difference shown
+share effect (fs-fn ok) in p00: +0.098 [+0.032, +0.169]
+share effect (fs-fn ok) in u10: +0.190 [+0.110, +0.270]
+share effect (fs-fn ok) in e10: +0.228 [+0.129, +0.329]
+share effect (fs-fn ok) in g10: +0.227 [+0.115, +0.337]
+share effect (fs-fn ok) u10-p00: +0.092 [+0.026, +0.171] larger; Bonferroni 6 [+0.002, +0.200] larger; machines +0.139 / +0.043 same sign
+share effect (fs-fn ok) e10-p00: +0.130 [+0.061, +0.210] larger; Bonferroni 6 [+0.043, +0.242] larger; machines +0.177 / +0.082 same sign
+share effect (fs-fn ok) g10-p00: +0.130 [+0.048, +0.220] larger; Bonferroni 6 [+0.027, +0.267] larger; machines +0.152 / +0.106 same sign
+share effect (fs-fn ok) e10-u10: +0.038 [-0.036, +0.106] not shown; Bonferroni 6 [-0.056, +0.132] not shown; machines +0.038 / +0.039 same sign
+share effect (fs-fn ok) g10-u10: +0.037 [-0.038, +0.109] not shown; Bonferroni 6 [-0.061, +0.136] not shown; machines +0.013 / +0.063 same sign
+share effect (fs-fn ok) g10-e10: -0.001 [-0.059, +0.063] not shown; Bonferroni 6 [-0.082, +0.090] not shown; machines -0.025 / +0.024 signs differ
+ANSWER share effect, outage against none: u10 larger, e10 larger, g10 larger
+ANSWER share effect, between outage shapes: no difference shown
