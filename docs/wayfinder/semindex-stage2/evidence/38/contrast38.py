@@ -149,6 +149,9 @@ def check(cells, ev34):
 
 def rows(cells):
     """contrasts.csv: each arm difference in each condition, then in each pair of conditions."""
+    # 2027-01-01 fix: the Bonferroni bounds were written on every pair row, but spec.md corrects only
+    # the pairs of S and R at D = 20 s over all 20 seeds; a bound elsewhere invited a reading it rules out.
+    corrected = {(arms, q) for _, arms, q in PRIMARY}
     out = []
     for name, seeds in SPANS.items():
         for D in (20, 30):
@@ -160,8 +163,12 @@ def rows(cells):
                         out.append(
                             [name, D, q, label, fam, pt, *interval(b), None, None]
                         )
+                    primary = seeds == SEEDS and D == 20 and (arms, q) in corrected
                     for pair in PAIRS:
                         pt, b = did(cells, pair, arms, q, D, seeds)
+                        adjusted = (
+                            interval(b, TAIL_ADJUSTED) if primary else (None, None)
+                        )
                         out.append(
                             [
                                 name,
@@ -171,7 +178,7 @@ def rows(cells):
                                 "-".join(pair),
                                 pt,
                                 *interval(b),
-                                *interval(b, TAIL_ADJUSTED),
+                                *adjusted,
                             ]
                         )
     return out

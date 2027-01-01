@@ -92,3 +92,21 @@ def test_the_answer_lists_only_the_pairs_whose_interval_leaves_zero():
         "ANSWER squeeze, outage against none: no difference shown",
         "ANSWER squeeze, between outage shapes: no difference shown",
     ]
+
+
+def test_only_the_pairs_spec_md_corrects_carry_bonferroni_bounds():
+    counts = {"n": 10, "found": 8, "ok": 5, "unreached": 3, "path_up": 2, "no_path": 1}
+    cells = flat(
+        {
+            (fam, arm, 100, D): {**counts, "left5": 6, "got5": 4}
+            for fam in c38.CONDS
+            for arm in ("fn", "fs", "dn")
+            for D in (20, 30)
+        }
+    )
+    adjusted = [r[:5] for r in c38.rows(cells) if r[8] is not None]
+    assert sorted(adjusted) == sorted(
+        ["241-260", 20, q, arms, "-".join(pair)]
+        for arms, q in (("fn-dn", "unreached"), ("fs-fn", "ok"))
+        for pair in c38.PAIRS
+    )
