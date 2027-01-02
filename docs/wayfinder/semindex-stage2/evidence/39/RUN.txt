@@ -1,0 +1,114 @@
+evidence/39 run log and commands. W is the clean run checkout; run from /home/lab_shared.
+
+W=/home/lab_shared/wt/semindex-ev39run   (detached at 8317b4b, clean; its src is 0dc60a4; the smoke, the sweep,
+  every redo and the scoring run from it)
+  git -C /home/lab_shared/cefore-semindex fetch fork claude/project-thread-5921dr-ev39
+  git -C /home/lab_shared/cefore-semindex worktree add --detach $W 8317b4b
+  main39.sh refuses unless W's src equals 0dc60a4 and W is clean, unless ReCefore (R, default
+  /home/lab_shared/cefore-emu-sslab) is at a54da93 and clean, untracked files included, and unless the
+  running kernel is 6.12.111+deb13-amd64.
+  Every output goes to A or to the stores, outside W, so W stays clean for main39.sh.
+E39=$W/docs/wayfinder/semindex-stage2/evidence/39
+PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
+A=/home/lab_shared/ev39-ana   (mkdir -p $A once, before 2)
+
+Do not reboot mininet-debian until check39.py reports 0 problems after the last redo (end of 2), not
+merely until main39 prints "sweep finished". A newer kernel is installed and waits for a reboot, and
+spec.md keeps every seed on the kernel the sweep starts on (有効な run says what to do if it changes anyway).
+
+0. No other measurement on the machine (main39.sh also refuses while mininet, cefnetd or csmgrd runs), no
+   seed of 281-320 in any store, then a dry run and the testbed's state (no root):
+  ps -eo pid,etime,args | grep -E '[m]ain[0-9]+\.sh|[s]emindex\.evalrun|[m]ininet:|[c]efnetd|[c]smgrd'   -> nothing
+  find /home/lab_shared -maxdepth 5 -type d -regextype posix-extended \
+    -regex '.*/p[0-9.]+/(28[1-9]|29[0-9]|3[01][0-9]|320)'   -> nothing
+  PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -q -p no:cacheprovider $E39 $E39/../38/test_contrast38.py   -> 35 passed
+  (at 8317b4b; the tests added after it change no code and make 42)
+  bash $E39/main39.sh --print          -> 380 evalrun commands
+  bash $E39/main39.sh --print smoke    -> 3
+  bash $E39/main39.sh --print 281 beside bash $E39/../34/main34.sh --print 241: the 8 p00, e10, g10 and u10
+  commands for fn and dn differ only in the stage name, the store, the checkout and the seed.
+  uname -r; uptime -s; ls /boot/vmlinuz-*   (the running kernel, the waiting one, and whether evidence/34's
+  runs on this machine, from 2026-12-25, fall within this boot)
+  sysctl net.core.rmem_default net.core.rmem_max net.core.wmem_default net.core.wmem_max
+  dpkg-query -W openvswitch-switch iproute2 mininet python3; df -h /home/lab_shared /tmp
+  git -C /home/lab_shared/cefore-emu-sslab rev-parse HEAD
+  git -C /home/lab_shared/cefore-emu-sslab status --porcelain | wc -l   -> 0 (untracked files too: meta.json
+  records recefore_git_dirty from this, check39.py rejects a run where it is true, and main39.sh refuses to start)
+  systemctl is-enabled unattended-upgrades.service apt-daily-upgrade.timer; cat /etc/apt/apt.conf.d/20auto-upgrades
+  -> if upgrades can run by themselves, ask before the sweep whether to hold them until it ends.
+  Every apt run since 2026-12-25 in /var/log/apt/history.log, and what each changed.
+
+1. Smoke (dev seed 71, e20 x fn fs dn, 3 runs, store /home/lab_shared/ev39-smoke):
+  sudo env W=$W bash $E39/main39.sh smoke >> /home/lab_shared/ev39-smoke.log 2>&1
+  Pass: fs's log line says "ports_built 16 failed 0";
+  $PY -B $E39/check39.py --smoke /home/lab_shared/ev39-smoke ends with
+  "check39: 3 runs in the design, 0 problems; semindex commits: <W's commit> x3";
+  grep -c link_down /home/lab_shared/ev39-smoke/s39e20*/p0.2/71/*.experiment.json   -> above 0 for each run.
+  Before a failed smoke is run again, move its runs aside as in 2, or the DONE ones are skipped.
+
+2. Sweep (seeds 281-320, 380 runs, about 17 h, store /home/lab_shared/ev39-runs), under setsid nohup:
+  sudo setsid nohup env W=$W bash $E39/main39.sh sweep >> /home/lab_shared/ev39-sweep.log 2>&1 &
+  Seeds run in order, all of one seed's cells together. To stop after the run in progress:
+  touch /home/lab_shared/ev39-runs/STOP. To go on: remove it and start the same command again; DONE runs
+  are skipped. After a REFUSING stop, move the run it names aside first.
+  Afterwards, and again after every redo:
+  $PY -B $E39/check39.py /home/lab_shared/ev39-runs   -> last line "check39: 380 runs in the design, 0 problems; ..."
+  A run it names is moved aside whatever its result, and its seed is run again with SEEDS="<seed>"; the runs
+  already DONE are skipped. Move each run with its samples into a directory of its own, in the store's layout
+  (<p> is p0 for p00 and p0.2 otherwise), and note its stage, seed and reason in $A/redone.txt, outside W:
+    X=/home/lab_shared/ev39-redone/$(date +%Y%m%dT%H%M%S); mkdir -p $X/<stage>/<p>
+    mv /home/lab_shared/ev39-runs/<stage>/<p>/<seed> $X/<stage>/<p>/
+    mv /home/lab_shared/ev39-runs/_share/<stage>_seed<seed>.tsv $X/<stage>/<p>/
+    echo "<stage> seed <seed>: <reason>, moved to $X" >> $A/redone.txt
+  (A note written into W's own RUN.txt would dirty W, and main39.sh would refuse the redo.)
+
+3. Scoring. First the store check; go no further unless its last line reports 0 problems:
+  $PY -B $E39/check39.py /home/lab_shared/ev39-runs | tee $A/check39.out
+  -> last line "check39: 380 runs in the design, 0 problems; semindex commits: <W's commit> x380"
+  Then query_ana.py once per p and seed range, because p00 is stored under p0 and e20 ran on seeds 281-300
+  only, then the counts and spec.md's verdicts:
+  ST="$(bash $E39/main39.sh --print 281 | grep -o "'s39[a-z0-9]*'" | tr -d "'" | sort -u)"
+  PYTHONPATH=$W/src $PY -B $E39/../29/query_ana.py --store /home/lab_shared/ev39-runs \
+    --stages $(grep -v -e p00 -e e20 <<<"$ST") --p 0.2 --seeds 281-320 --deadline-s 20 30 --zone zone1 --out $A/p02
+  PYTHONPATH=$W/src $PY -B $E39/../29/query_ana.py --store /home/lab_shared/ev39-runs \
+    --stages $(grep e20 <<<"$ST") --p 0.2 --seeds 281-300 --deadline-s 20 30 --zone zone1 --out $A/e20
+  PYTHONPATH=$W/src $PY -B $E39/../29/query_ana.py --store /home/lab_shared/ev39-runs \
+    --stages $(grep p00 <<<"$ST") --p 0 --seeds 281-320 --deadline-s 20 30 --zone zone1 --out $A/p0
+  -> "query_ana: 240 runs scored, 0 skipped", then 60 and 0, then 80 and 0.
+  $PY -B $E39/../38/seedcounts38.py --seeds 281-320 --store /home/lab_shared/ev39-runs \
+    --records $A/p02/records.csv $A/e20/records.csv $A/p0/records.csv > $A/seedcounts.csv
+  $PY -B $E39/ana39.py $A/seedcounts.csv --out $A 2>&1 | tee $A/ana39.out; echo "ana39 exit ${PIPESTATUS[0]}"   -> 0
+  Copy check39.out, seedcounts.csv, contrasts39.csv and ana39.out into $E39/results/, write the redo notes
+  ($A/redone.txt, or "no redo") under a Results heading here, and commit them. From another checkout, ana39.py on
+  results/seedcounts.csv must print the same lines and write the same contrasts39.csv.
+
+Results (2027-01-02)
+
+Step 0: 2027-01-01, done 17:46 JST, from W=/home/lab_shared/wt/semindex-ev39run, made for this at 8317b4b and clean.
+Nothing running. No seed of 281-320 in any store (find could not read ReCefore's logs/seednone and logs/seed1,
+both git-ignored log folders). pytest "35 passed". --print 380 commands, --print smoke 3. The 8 commands for
+seed 281 differ from main34.sh's for 241 only in the checkout, the store, the stage name and the seed. ReCefore
+a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c, porcelain 0 with untracked files.
+uname -r 6.12.111+deb13-amd64, up since 2026-10-07 14:58:36, so evidence/34's runs here from 2026-12-25 share
+this boot and kernel; 6.12.122 and 6.12.124 wait in /boot. rmem_default, rmem_max, wmem_default and wmem_max
+all 33554432. iproute2 6.15.0-1, mininet 2.3.0-1.1, openvswitch-switch 3.5.0-1+b1, python3 3.13.5-1. 35 GB free.
+unattended-upgrades.service not-found, apt-daily-upgrade.timer enabled, no 20auto-upgrades: packages do not
+upgrade by themselves, so nothing was held. apt since 2026-12-25: two runs, both on 2027-01-01 before the smoke.
+14:44:33-14:45:25 apt upgrade -y added linux-image-6.12.124 and upgraded linux-image-amd64, linux-libc-dev,
+sudo, imagemagick, webkit2gtk and javascriptcoregtk; openvswitch, iproute2, mininet and python3 did not change.
+14:49:59-14:50:05 apt-get install -y gh took gh from 2.46.0-3 to 2.108.0.
+Smoke: 2027-01-01 17:47:54 to 17:55:54 JST from W at 8317b4b. 3 runs valid with 0 flags, fs "ports_built 16
+failed 0", grep -c link_down 4 for each run, and
+check39: 3 runs in the design, 0 problems; semindex commits: 8317b4b18323a5c078a7cf4e5e917bcde79b1fa0 x3
+Sweep: 2027-01-01 18:24:35 to 2027-01-02 11:15:09 JST from W at 8317b4b, kernel 6.12.111+deb13-amd64 throughout
+(one main39 process, no reboot; the machine has been up since 2026-10-07). Started as step 2 says, with two
+differences that change nothing main39 does: sudo -n, and stdin from /dev/null.
+All 380 runs rc 0, valid with 0 flags; all 20 fs runs "ports_built 16 failed 0". No run was redone.
+check39: 380 runs in the design, 0 problems; semindex commits: 8317b4b18323a5c078a7cf4e5e917bcde79b1fa0 x380
+query_ana: 240 runs scored, 0 skipped; 60 and 0; 80 and 0. ana39 exit 0.
+The four files in results/ were committed as 740d02a. ana39.py on results/seedcounts.csv, run again in a
+checkout at 23aa520 on mininet-debian and in a checkout on another machine, printed the same lines and wrote
+the same contrasts39.csv, byte for byte.
+After scoring, 2027-01-02 11:44 JST: still 6.12.111+deb13-amd64 and up since 2026-10-07 14:58:36, the same
+package versions and socket sysctls, ReCefore porcelain 0. /var/log/dpkg.log has no line after 2027-01-01
+15:00, so no package changed during the sweep.

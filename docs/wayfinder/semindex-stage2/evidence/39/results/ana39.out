@@ -1,0 +1,13 @@
+K1 S(e10) - S(p00): +0.060, percentile [-0.032, +0.140], t [-0.029, +0.149] -> does not pass
+K2 S(g10) - S(p00): +0.065, percentile [-0.019, +0.148], t [-0.023, +0.153] -> does not pass
+K1 path_up part, e10 - p00: +0.015, percentile [-0.064, +0.083], t [-0.061, +0.092] -> not above 0
+K2 path_up part, g10 - p00: +0.021, percentile [-0.054, +0.091], t [-0.054, +0.097] -> not above 0
+E1 e20 fn - dn unreached: +0.244, percentile [+0.157, +0.332], t [+0.147, +0.342]
+E1 e20 fn - dn path_up: +0.168, percentile [+0.075, +0.264], t [+0.066, +0.271]
+E1 both lower ends above 0 -> passes
+E2 e20 fs - fn ok: +0.214, percentile [+0.116, +0.313], t [+0.106, +0.322]
+E2 e20 fs - fn unreached: -0.222, percentile [-0.318, -0.124], t [-0.327, -0.118]
+E2 ok lower end above 0, unreached upper end below 0 -> passes
+E3 e20 fs - fn found: -0.009, percentile [-0.028, +0.008], t [-0.028, +0.011] -> not large
+ANSWER K: evidence/38's differences were not confirmed on these seeds
+ANSWER E: E1 passes, E2 passes, discovery loss not large; the paper's claim holds under e20
