@@ -1,0 +1,79 @@
+evidence/40 run log and commands. W is the clean run checkout; run from /home/lab_shared.
+
+W=/home/lab_shared/wt/semindex-ev40run   (detached at the commit the smoke starts from, clean; its src is 0dc60a4;
+  the smoke, the sweep, every redo and the scoring run from it, and main40.sh's "== commit" line names it)
+  git -C /home/lab_shared/cefore-semindex fetch fork claude/project-thread-5921dr-ev40
+  git -C /home/lab_shared/cefore-semindex worktree add --detach $W FETCH_HEAD
+  main40.sh refuses unless W's src equals 0dc60a4 and W is clean, unless ReCefore (R, default
+  /home/lab_shared/cefore-emu-sslab) is at a54da93 and clean, untracked files included, and unless the
+  running kernel is 6.12.111+deb13-amd64.
+  Every output goes to A or to the stores, outside W, so W stays clean for main40.sh.
+E40=$W/docs/wayfinder/semindex-stage2/evidence/40
+PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
+A=/home/lab_shared/ev40-ana   (mkdir -p $A once, before 2)
+
+Do not reboot mininet-debian until check40.py reports 0 problems after the last redo (end of 2), not
+merely until main40 prints "sweep finished". A newer kernel is installed and waits for a reboot, and
+spec.md keeps every seed on the kernel the sweep starts on (有効な run says what to do if it changes anyway).
+
+0. No other measurement on the machine (main40.sh also refuses while mininet, cefnetd or csmgrd runs), no
+   seed of 321-380 in any store, then a dry run and the testbed's state (no root):
+  ps -eo pid,etime,args | grep -E '[m]ain[0-9]+\.sh|[s]emindex\.evalrun|[m]ininet:|[c]efnetd|[c]smgrd'   -> nothing
+  find /home/lab_shared -maxdepth 5 -type d -regextype posix-extended \
+    -regex '.*/p[0-9.]+/(32[1-9]|3[3-7][0-9]|380)'   -> nothing
+  PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -q -p no:cacheprovider $E40 $E40/../38/test_contrast38.py   -> 50 passed
+  bash $E40/main40.sh --print          -> 480 evalrun commands
+  bash $E40/main40.sh --print smoke    -> 4
+  bash $E40/main40.sh --print 321 beside bash $E40/../39/main39.sh --print 281: the 8 p00, e10, g10 and u10
+  commands for fn and dn differ only in the stage name, the store, the checkout and the seed.
+  uname -r; uptime -s; ls /boot/vmlinuz-*   (the running kernel, the waiting one, and whether evidence/39's
+  runs, from 2027-01-01 and 02, fall within this boot)
+  sysctl net.core.rmem_default net.core.rmem_max net.core.wmem_default net.core.wmem_max
+  dpkg-query -W openvswitch-switch iproute2 mininet python3; df -h /home/lab_shared /tmp
+  git -C /home/lab_shared/cefore-emu-sslab rev-parse HEAD
+  git -C /home/lab_shared/cefore-emu-sslab status --porcelain | wc -l   -> 0 (untracked files too: meta.json
+  records recefore_git_dirty from this, check40.py rejects a run where it is true, and main40.sh refuses to start)
+  systemctl is-enabled unattended-upgrades.service apt-daily-upgrade.timer; cat /etc/apt/apt.conf.d/20auto-upgrades
+  -> if upgrades can run by themselves, ask before the sweep whether to hold them until it ends.
+  Every apt run since 2027-01-01 in /var/log/apt/history.log, and what each changed.
+
+1. Smoke (dev seed 71, p00 e10 x fn dn, 4 runs, store /home/lab_shared/ev40-smoke):
+  sudo env W=$W bash $E40/main40.sh smoke >> /home/lab_shared/ev40-smoke.log 2>&1
+  Pass: $PY -B $E40/check40.py --smoke /home/lab_shared/ev40-smoke ends with
+  "check40: 4 runs in the design, 0 problems; semindex commits: <W's commit> x4";
+  grep -c link_down /home/lab_shared/ev40-smoke/s40e10*/p0.2/71/*.experiment.json   -> above 0 for each run;
+  grep -c link_down /home/lab_shared/ev40-smoke/s40p00*/p0/71/*.experiment.json     -> 0 for each run.
+  Before a failed smoke is run again, move its runs aside as in 2, or the DONE ones are skipped.
+
+2. Sweep (seeds 321-380, 480 runs, about 21 h, store /home/lab_shared/ev40-runs), under setsid nohup:
+  sudo setsid nohup env W=$W bash $E40/main40.sh sweep >> /home/lab_shared/ev40-sweep.log 2>&1 < /dev/null &
+  Seeds run in order, all of one seed's cells together. To stop after the run in progress:
+  touch /home/lab_shared/ev40-runs/STOP. To go on: remove it and start the same command again; DONE runs
+  are skipped. After a REFUSING stop, move the run it names aside first.
+  Afterwards, and again after every redo:
+  $PY -B $E40/check40.py /home/lab_shared/ev40-runs   -> last line "check40: 480 runs in the design, 0 problems; ..."
+  A run it names is moved aside whatever its result, and its seed is run again with SEEDS="<seed>"; the runs
+  already DONE are skipped. Move each run with its samples into a directory of its own, in the store's layout
+  (<p> is p0 for p00 and p0.2 otherwise), and note its stage, seed and reason in $A/redone.txt, outside W:
+    X=/home/lab_shared/ev40-redone/$(date +%Y%m%dT%H%M%S); mkdir -p $X/<stage>/<p>
+    mv /home/lab_shared/ev40-runs/<stage>/<p>/<seed> $X/<stage>/<p>/
+    mv /home/lab_shared/ev40-runs/_share/<stage>_seed<seed>.tsv $X/<stage>/<p>/
+    echo "<stage> seed <seed>: <reason>, moved to $X" >> $A/redone.txt
+  (A note written into W's own RUN.txt would dirty W, and main40.sh would refuse the redo.)
+
+3. Scoring. First the store check; go no further unless its last line reports 0 problems:
+  $PY -B $E40/check40.py /home/lab_shared/ev40-runs | tee $A/check40.out
+  -> last line "check40: 480 runs in the design, 0 problems; semindex commits: <W's commit> x480"
+  Then query_ana.py once per p, because p00 is stored under p0, then the counts and spec.md's verdicts:
+  ST="$(bash $E40/main40.sh --print 321 | grep -o "'s40[a-z0-9]*'" | tr -d "'" | sort -u)"
+  PYTHONPATH=$W/src $PY -B $E40/../29/query_ana.py --store /home/lab_shared/ev40-runs \
+    --stages $(grep -v p00 <<<"$ST") --p 0.2 --seeds 321-380 --deadline-s 20 30 --zone zone1 --out $A/p02
+  PYTHONPATH=$W/src $PY -B $E40/../29/query_ana.py --store /home/lab_shared/ev40-runs \
+    --stages $(grep p00 <<<"$ST") --p 0 --seeds 321-380 --deadline-s 20 30 --zone zone1 --out $A/p0
+  -> "query_ana: 360 runs scored, 0 skipped", then 120 and 0.
+  $PY -B $E40/../38/seedcounts38.py --seeds 321-380 --store /home/lab_shared/ev40-runs \
+    --records $A/p02/records.csv $A/p0/records.csv > $A/seedcounts.csv
+  $PY -B $E40/ana40.py $A/seedcounts.csv --out $A 2>&1 | tee $A/ana40.out; echo "ana40 exit ${PIPESTATUS[0]}"   -> 0
+  Copy check40.out, seedcounts.csv, contrasts40.csv and ana40.out into $E40/results/, write the redo notes
+  ($A/redone.txt, or "no redo") under a Results heading here, and commit them. From another checkout, ana40.py on
+  results/seedcounts.csv must print the same lines and write the same contrasts40.csv.
