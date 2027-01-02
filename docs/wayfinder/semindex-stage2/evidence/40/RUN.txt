@@ -1,0 +1,140 @@
+evidence/40 run log and commands. W is the clean run checkout; run from /home/lab_shared.
+
+W=/home/lab_shared/wt/semindex-ev40run   (detached at the commit the smoke starts from, clean; its src is 0dc60a4;
+  the smoke, the sweep, every redo and the scoring run from it, and main40.sh's "== commit" line names it)
+  git -C /home/lab_shared/cefore-semindex fetch fork claude/project-thread-5921dr-ev40
+  git -C /home/lab_shared/cefore-semindex worktree add --detach $W FETCH_HEAD
+  main40.sh refuses unless W's src equals 0dc60a4 and W is clean, unless ReCefore (R, default
+  /home/lab_shared/cefore-emu-sslab) is at a54da93 and clean, untracked files included, and unless the
+  running kernel is 6.12.111+deb13-amd64.
+  Every output goes to A or to the stores, outside W, so W stays clean for main40.sh.
+E40=$W/docs/wayfinder/semindex-stage2/evidence/40
+PY=/home/lab_shared/cefore-semindex/.venv/bin/python3
+A=/home/lab_shared/ev40-ana   (mkdir -p $A once, before 2)
+
+Do not reboot mininet-debian until check40.py reports 0 problems after the last redo (end of 2), not
+merely until main40 prints "sweep finished". A newer kernel is installed and waits for a reboot, and
+spec.md keeps every seed on the kernel the sweep starts on (有効な run says what to do if it changes anyway).
+
+0. No other measurement on the machine (main40.sh also refuses while mininet, cefnetd, csmgrd or
+   semindex.evalrun runs), no
+   seed of 321-380 in any store, then a dry run and the testbed's state (no root):
+  ps -eo pid,etime,args | grep -E '[m]ain[0-9]+\.sh|[s]emindex\.evalrun|[m]ininet:|[c]efnetd|[c]smgrd'   -> nothing
+  find /home/lab_shared -maxdepth 5 -type d -regextype posix-extended \
+    -regex '.*/p[0-9.]+/(32[1-9]|3[3-7][0-9]|380)'   -> nothing
+  PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -q -p no:cacheprovider $E40 $E40/../38/test_contrast38.py   -> 62 passed
+  bash $E40/main40.sh --print          -> 480 evalrun commands
+  bash $E40/main40.sh --print smoke    -> 4
+  bash $E40/main40.sh --print 321 beside bash $E40/../39/main39.sh --print 281: the 8 p00, e10, g10 and u10
+  commands for fn and dn differ only in the stage name, the store, the checkout and the seed (test_main40.py
+  checks this word for word; look at the two side by side anyway).
+  uname -r; uptime -s; ls /boot/vmlinuz-*   (the running kernel, the waiting one, and whether evidence/39's
+  runs, from 2027-01-01 and 02, fall within this boot)
+  sysctl net.core.rmem_default net.core.rmem_max net.core.wmem_default net.core.wmem_max
+  dpkg-query -W openvswitch-switch iproute2 mininet python3; df -h /home/lab_shared /tmp
+  git -C /home/lab_shared/cefore-emu-sslab rev-parse HEAD
+  git -C /home/lab_shared/cefore-emu-sslab status --porcelain | wc -l   -> 0 (untracked files too: meta.json
+  records recefore_git_dirty from this, check40.py rejects a run where it is true, and main40.sh refuses to start)
+  systemctl is-enabled unattended-upgrades.service apt-daily-upgrade.timer; cat /etc/apt/apt.conf.d/20auto-upgrades
+  -> if upgrades can run by themselves, ask before the sweep whether to hold them until it ends.
+  Every apt run since 2027-01-01 in /var/log/apt/history.log, and what each changed.
+
+1. Smoke (dev seed 71, p00 e10 x fn dn, 4 runs, store /home/lab_shared/ev40-smoke):
+  sudo env W=$W bash $E40/main40.sh smoke >> /home/lab_shared/ev40-smoke.log 2>&1
+  Pass: $PY -B $E40/check40.py --smoke /home/lab_shared/ev40-smoke ends with
+  "check40: 4 runs in the design, 0 problems; semindex commits: <W's commit> x4";
+  grep -c link_down /home/lab_shared/ev40-smoke/s40e10*/p0.2/71/*.experiment.json   -> above 0 for each run;
+  grep -c link_down /home/lab_shared/ev40-smoke/s40p00*/p0/71/*.experiment.json     -> 0 for each run.
+  Before a failed smoke is run again, move its runs aside as in 2, or the DONE ones are skipped.
+
+2. Sweep (seeds 321-380, 480 runs, about 21 h, store /home/lab_shared/ev40-runs), under setsid nohup:
+  sudo setsid nohup env W=$W bash $E40/main40.sh sweep >> /home/lab_shared/ev40-sweep.log 2>&1 < /dev/null &
+  Seeds run in order, all of one seed's cells together. To stop after the run in progress:
+  touch /home/lab_shared/ev40-runs/STOP. To go on: wait until step 0's ps line shows nothing (the sweep has
+  ended), then remove STOP and start the same command again; DONE runs are skipped. A STOP removed before
+  then only cancels the stop, and the sweep goes on by itself; starting the command then would run a second
+  sweep beside it (main40.sh refuses while an evalrun runs, but not in the moment between two runs).
+  A REFUSING stop needs no move: main40.sh refuses only before a run or when evalrun exits nonzero, which
+  leaves that run without DONE, and evalrun redoes such a run from scratch. Fix the cause, then start the
+  same command again; $A/redone.txt is for the runs check40.py names.
+  Afterwards, and again after every redo:
+  $PY -B $E40/check40.py /home/lab_shared/ev40-runs   -> last line "check40: 480 runs in the design, 0 problems; ..."
+  A run it names is moved aside whatever its result, and its seed is run again with SEEDS="<seed>"; the runs
+  already DONE are skipped. Move each run with its samples into a directory of its own, in the store's layout
+  (<p> is p0 for p00 and p0.2 otherwise), and note its stage, seed and reason in $A/redone.txt, outside W:
+    X=/home/lab_shared/ev40-redone/$(date +%Y%m%dT%H%M%S); mkdir -p $X/<stage>/<p>
+    mv /home/lab_shared/ev40-runs/<stage>/<p>/<seed> $X/<stage>/<p>/
+    mv /home/lab_shared/ev40-runs/_share/<stage>_seed<seed>.tsv $X/<stage>/<p>/
+    echo "<stage> seed <seed>: <reason>, moved to $X" >> $A/redone.txt
+  (A note written into W's own RUN.txt would dirty W, and main40.sh would refuse the redo.)
+
+3. Scoring. First the store check; go no further unless its last line reports 0 problems:
+  $PY -B $E40/check40.py /home/lab_shared/ev40-runs | tee $A/check40.out
+  -> last line "check40: 480 runs in the design, 0 problems; semindex commits: <W's commit> x480"
+  Then query_ana.py once per p, because p00 is stored under p0, then the counts and spec.md's verdicts:
+  ST="$(bash $E40/main40.sh --print 321 | grep -o "'s40[a-z0-9]*'" | tr -d "'" | sort -u)"
+  PYTHONPATH=$W/src $PY -B $E40/../29/query_ana.py --store /home/lab_shared/ev40-runs \
+    --stages $(grep -v p00 <<<"$ST") --p 0.2 --seeds 321-380 --deadline-s 20 30 --zone zone1 --out $A/p02
+  PYTHONPATH=$W/src $PY -B $E40/../29/query_ana.py --store /home/lab_shared/ev40-runs \
+    --stages $(grep p00 <<<"$ST") --p 0 --seeds 321-380 --deadline-s 20 30 --zone zone1 --out $A/p0
+  -> "query_ana: 360 runs scored, 0 skipped", then 120 and 0.
+  $PY -B $E40/../38/seedcounts38.py --seeds 321-380 --store /home/lab_shared/ev40-runs \
+    --records $A/p02/records.csv $A/p0/records.csv > $A/seedcounts.csv
+  $PY -B $E40/ana40.py $A/seedcounts.csv --out $A 2>&1 | tee $A/ana40.out; echo "ana40 exit ${PIPESTATUS[0]}"   -> 0
+  Copy check40.out, seedcounts.csv, contrasts40.csv and ana40.out into $E40/results/ (mkdir -p $E40/results
+  first: evidence/40 has no results directory until then), write the redo notes
+  ($A/redone.txt, or "no redo") under a Results heading here, and commit them. From another checkout, ana40.py on
+  results/seedcounts.csv must print the same lines and write the same contrasts40.csv.
+
+Results (2027-01-02)
+
+Step 0: 2027-01-02, done before the smoke, from W=/home/lab_shared/wt/semindex-ev40run, made for this at
+b80f6a8 and clean. Nothing running. No seed of 321-380 in any store (find could not read ReCefore's
+logs/seednone and logs/seed1, both git-ignored log folders). pytest "61 passed" (b80f6a8 had 61 tests).
+--print 480 commands, --print smoke 4. The 8 commands for seed 321 differ from main39.sh's for 281 only in
+the checkout, the store, the stage name and the seed. ReCefore a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c,
+porcelain 0 with untracked files.
+uname -r 6.12.111+deb13-amd64, up since 2026-10-07 14:58:36, so evidence/39's runs from 2027-01-01 and 02
+share this boot and kernel; 6.12.122 and 6.12.124 wait in /boot. rmem_default, rmem_max, wmem_default and
+wmem_max all 33554432. iproute2 6.15.0-1, mininet 2.3.0-1.1, openvswitch-switch 3.5.0-1+b1, python3
+3.13.5-1. 34 GB free. unattended-upgrades.service not-found, apt-daily-upgrade.timer enabled, no
+20auto-upgrades: packages do not upgrade by themselves, so nothing was held. apt since 2027-01-01: only the
+two runs of 2027-01-01 14:44 and 14:49 that evidence/39's Results lists.
+Smoke from b80f6a8: 2027-01-02 12:34:36 to 12:45:14 JST, with sudo -n and stdin from /dev/null. 4 runs rc 0,
+valid with 0 flags, 157.7-158.3 s each (159.5 s with the gaps, so about 21 h 16 min for 480); grep -c
+link_down 6 and 6 for the e10 runs, 0 and 0 for p00; and
+check40: 4 runs in the design, 0 problems; semindex commits: b80f6a8ef5eec77cc52c081b01fcd4264138ae37 x4
+A second review after this smoke changed spec.md's text on what L1-L3 allow, on no_path, on the sweep
+guard and on the 30 s mechanism (no verdict rule, deadline, bandwidth or seed), ana40.py's ANSWER
+wording, check40.py's docstring and the tests (no change to main40.sh, share_watch.sh or src), so W is
+moved to the commit that carries them and the smoke is run again from it before the sweep; the b80f6a8
+smoke store is kept aside, not reused.
+Smoke again from W moved to 1047741 with git -C $W checkout -q --detach (status empty before and after; its
+diff from b80f6a8: spec.md, RUN.txt, ana40.py, check40.py, test_ana40.py and test_check40.py in evidence/40;
+main40.sh, share_watch.sh and src unchanged), the b80f6a8 smoke store and log renamed to
+/home/lab_shared/ev40-smoke-b80f6a8 and ev40-smoke-b80f6a8.log: ps empty, pytest "62 passed", --print 480
+and 4. Smoke 2027-01-02 13:12:54 to 13:23:32 JST, under setsid nohup with sudo -n and stdin from /dev/null.
+4 runs rc 0, valid with 0 flags, 157.8-158.5 s each; grep -c link_down 6 and 6 for the e10 runs, 0 and 0
+for p00; and
+check40: 4 runs in the design, 0 problems; semindex commits: 1047741566024bc2bec823abd97d83177cad5d52 x4
+No process left afterwards; W still at 1047741 and clean.
+A third review after this smoke made the ANSWER line for a partial pass say that its path_up list holds
+only the shapes that passed, reworded main40.sh's comment on the guard (no change to what main40.sh,
+share_watch.sh or src do), and corrected this record, so W is moved again to the commit that carries them
+and the smoke is run a third time from it before the sweep; the 1047741 smoke store is kept aside, not
+reused.
+Smoke a third time from W moved to df7d542 with git -C $W checkout -q --detach (status empty before and
+after; its diff from 1047741: RUN.txt, ana40.py, main40.sh, spec.md and test_ana40.py in evidence/40, and
+--print gives the same commands, only its closing time line differs), the 1047741 smoke store and log
+renamed to /home/lab_shared/ev40-smoke-1047741 and ev40-smoke-1047741.log: ps empty, pytest "62 passed",
+--print 480 and 4, uname -r 6.12.111+deb13-amd64. Smoke 2027-01-02 13:48:46 to 13:59:24 JST, under setsid
+nohup with sudo -n and stdin from /dev/null. 4 runs rc 0, valid with 0 flags, 157.7-158.3 s each; grep -c
+link_down 6 and 6 for the e10 runs, 0 and 0 for p00; and
+check40: 4 runs in the design, 0 problems; semindex commits: df7d542f28b7cd896c755e766d99fc643daf72e0 x4
+No process left afterwards; W still at df7d542 and clean.
+Sweep: started 2027-01-02 13:59:35 JST from W at df7d542 as step 2 says, with sudo -n; one main40 sweep
+process. Its first line:
+== commit df7d542f28b7cd896c755e766d99fc643daf72e0 src-equal-to 0dc60a403404bcce479c88f1091ccb7ad0f33036
+recefore a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c kernel 6.12.111+deb13-amd64 store /home/lab_shared/ev40-runs
+wmem_default 33554432 start 2027-01-02T13:59:35+09:00
+The first run, s40p00fnk0100 seed 321: rc 0, valid with 0 flags, 158.4 s.
