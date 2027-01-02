@@ -131,12 +131,12 @@ def not_together(where):
 
 
 def some_passed(names, rose):
-    """spec.md's sentence when only some of L1-L3 pass: the passes and the path_up parts above 0
-    are listed shape by shape with the note, and no shape is called a squeeze."""
+    """spec.md's sentence when only some of L1-L3 pass: the passes and, among them, the path_up
+    parts above 0 are listed shape by shape with the note, and no shape is called a squeeze."""
     return (
         f"ANSWER L: only {names} passed; the three shapes are not confirmed together and no "
-        "shape is called a squeeze on its own; the path_up part lies above 0 under: "
-        f"{rose}{NOTE}"
+        "shape is called a squeeze on its own; of the shapes that passed, the path_up part lies "
+        f"above 0 under: {rose}{NOTE}"
     )
 
 

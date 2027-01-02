@@ -77,8 +77,10 @@ family_flags() {
 }
 
 # 2027-01-02 fix: evalrun also runs while no network is up (generation, mn -c, copying and
-# validation), so without it a sweep started between two runs of another would pass and run the same
-# cells beside it. The dot stays escaped so a file path such as semindex/evalrun.py does not match.
+# validation), so without it a sweep started in those phases of another would pass and run the same
+# cells beside it. It still passes in the moment between two evalruns, while main40.sh moves to the
+# next cell (RUN.txt 2). The dot stays escaped so a file path such as semindex/evalrun.py does not
+# match.
 refuse_if_testbed_running() {
   local pat
   for pat in '[m]ininet:' '[c]efnetd' '[c]smgrd' '[s]emindex\.evalrun'; do

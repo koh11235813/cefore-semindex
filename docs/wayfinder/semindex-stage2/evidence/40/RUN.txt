@@ -88,7 +88,7 @@ spec.md keeps every seed on the kernel the sweep starts on (有効な run says w
 
 Results (2027-01-02)
 
-Step 0: 2027-01-02, done before 12:34 JST, from W=/home/lab_shared/wt/semindex-ev40run, made for this at
+Step 0: 2027-01-02, done before the smoke, from W=/home/lab_shared/wt/semindex-ev40run, made for this at
 b80f6a8 and clean. Nothing running. No seed of 321-380 in any store (find could not read ReCefore's
 logs/seednone and logs/seed1, both git-ignored log folders). pytest "61 passed" (b80f6a8 had 61 tests).
 --print 480 commands, --print smoke 4. The 8 commands for seed 321 differ from main39.sh's for 281 only in
@@ -104,6 +104,22 @@ Smoke from b80f6a8: 2027-01-02 12:34:36 to 12:45:14 JST, with sudo -n and stdin 
 valid with 0 flags, 157.7-158.3 s each (159.5 s with the gaps, so about 21 h 16 min for 480); grep -c
 link_down 6 and 6 for the e10 runs, 0 and 0 for p00; and
 check40: 4 runs in the design, 0 problems; semindex commits: b80f6a8ef5eec77cc52c081b01fcd4264138ae37 x4
-A second review after this smoke changed ana40.py's ANSWER wording, check40.py's docstring and the tests
-(no change to main40.sh, share_watch.sh or src), so W is made again at the commit that carries them and
-the smoke is run again from it before the sweep; the b80f6a8 smoke store is kept aside, not reused.
+A second review after this smoke changed spec.md's text on what L1-L3 allow, on no_path, on the sweep
+guard and on the 30 s mechanism (no verdict rule, deadline, bandwidth or seed), ana40.py's ANSWER
+wording, check40.py's docstring and the tests (no change to main40.sh, share_watch.sh or src), so W is
+moved to the commit that carries them and the smoke is run again from it before the sweep; the b80f6a8
+smoke store is kept aside, not reused.
+Smoke again from W moved to 1047741 with git -C $W checkout -q --detach (status empty before and after; its
+diff from b80f6a8: spec.md, RUN.txt, ana40.py, check40.py, test_ana40.py and test_check40.py in evidence/40;
+main40.sh, share_watch.sh and src unchanged), the b80f6a8 smoke store and log renamed to
+/home/lab_shared/ev40-smoke-b80f6a8 and ev40-smoke-b80f6a8.log: ps empty, pytest "62 passed", --print 480
+and 4. Smoke 2027-01-02 13:12:54 to 13:23:32 JST, under setsid nohup with sudo -n and stdin from /dev/null.
+4 runs rc 0, valid with 0 flags, 157.8-158.5 s each; grep -c link_down 6 and 6 for the e10 runs, 0 and 0
+for p00; and
+check40: 4 runs in the design, 0 problems; semindex commits: 1047741566024bc2bec823abd97d83177cad5d52 x4
+No process left afterwards; W still at 1047741 and clean.
+A third review after this smoke made the ANSWER line for a partial pass say that its path_up list holds
+only the shapes that passed, reworded main40.sh's comment on the guard (no change to what main40.sh,
+share_watch.sh or src do), and corrected this record, so W is moved again to the commit that carries them
+and the smoke is run a third time from it before the sweep; the 1047741 smoke store is kept aside, not
+reused.

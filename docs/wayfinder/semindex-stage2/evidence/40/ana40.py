@@ -109,11 +109,14 @@ def answer(passed, rises):
         # 2027-01-02 fix: shapes that passed without the others were called a squeeze on
         # uncorrected intervals, while the same evidence with all three passing was not;
         # spec.md now only lists them.
+        # 2027-01-02 fix: the path_up list holds only the shapes that passed, as spec.md asks, and
+        # now says so; unqualified, it denied a rise that another shape's own line showed.
         rose = [fam for _, fam in won if rises[fam]]
         return (
             f"only {', '.join(f'{name} ({fam})' for name, fam in won)} passed; the three shapes "
-            "are not confirmed together and no shape is called a squeeze on its own; "
-            f"the path_up part lies above 0 under: {', '.join(rose) or 'none'}; {UNCORRECTED}"
+            "are not confirmed together and no shape is called a squeeze on its own; of the "
+            f"shapes that passed, the path_up part lies above 0 under: {', '.join(rose) or 'none'}; "
+            f"{UNCORRECTED}"
         )
     return (
         "evidence/38's and 39's differences at 30 s were not confirmed on these seeds"
