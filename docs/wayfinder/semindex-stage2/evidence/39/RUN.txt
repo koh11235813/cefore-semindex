@@ -81,3 +81,34 @@ spec.md keeps every seed on the kernel the sweep starts on (有効な run says w
   Copy check39.out, seedcounts.csv, contrasts39.csv and ana39.out into $E39/results/, write the redo notes
   ($A/redone.txt, or "no redo") under a Results heading here, and commit them. From another checkout, ana39.py on
   results/seedcounts.csv must print the same lines and write the same contrasts39.csv.
+
+Results (2027-01-02)
+
+Step 0: 2027-01-01, done 17:46 JST, from W=/home/lab_shared/wt/semindex-ev39run, made for this at 8317b4b and clean.
+Nothing running. No seed of 281-320 in any store (find could not read ReCefore's logs/seednone and logs/seed1,
+both git-ignored log folders). pytest "35 passed". --print 380 commands, --print smoke 3. The 8 commands for
+seed 281 differ from main34.sh's for 241 only in the checkout, the store, the stage name and the seed. ReCefore
+a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c, porcelain 0 with untracked files.
+uname -r 6.12.111+deb13-amd64, up since 2026-10-07 14:58:36, so evidence/34's runs here from 2026-12-25 share
+this boot and kernel; 6.12.122 and 6.12.124 wait in /boot. rmem_default, rmem_max, wmem_default and wmem_max
+all 33554432. iproute2 6.15.0-1, mininet 2.3.0-1.1, openvswitch-switch 3.5.0-1+b1, python3 3.13.5-1. 35 GB free.
+unattended-upgrades.service not-found, apt-daily-upgrade.timer enabled, no 20auto-upgrades: packages do not
+upgrade by themselves, so nothing was held. apt since 2026-12-25: two runs, both on 2027-01-01 before the smoke.
+14:44:33-14:45:25 apt upgrade -y added linux-image-6.12.124 and upgraded linux-image-amd64, linux-libc-dev,
+sudo, imagemagick, webkit2gtk and javascriptcoregtk; openvswitch, iproute2, mininet and python3 did not change.
+14:49:59-14:50:05 apt-get install -y gh took gh from 2.46.0-3 to 2.108.0.
+Smoke: 2027-01-01 17:47:54 to 17:55:54 JST from W at 8317b4b. 3 runs valid with 0 flags, fs "ports_built 16
+failed 0", grep -c link_down 4 for each run, and
+check39: 3 runs in the design, 0 problems; semindex commits: 8317b4b18323a5c078a7cf4e5e917bcde79b1fa0 x3
+Sweep: 2027-01-01 18:24:35 to 2027-01-02 11:15:09 JST from W at 8317b4b, kernel 6.12.111+deb13-amd64 throughout
+(one main39 process, no reboot; the machine has been up since 2026-10-07). Started as step 2 says, with two
+differences that change nothing main39 does: sudo -n, and stdin from /dev/null.
+All 380 runs rc 0, valid with 0 flags; all 20 fs runs "ports_built 16 failed 0". No run was redone.
+check39: 380 runs in the design, 0 problems; semindex commits: 8317b4b18323a5c078a7cf4e5e917bcde79b1fa0 x380
+query_ana: 240 runs scored, 0 skipped; 60 and 0; 80 and 0. ana39 exit 0.
+The four files in results/ were committed as 740d02a. ana39.py on results/seedcounts.csv, run again in a
+checkout at 23aa520 on mininet-debian and in a checkout on another machine, printed the same lines and wrote
+the same contrasts39.csv, byte for byte.
+After scoring, 2027-01-02 11:44 JST: still 6.12.111+deb13-amd64 and up since 2026-10-07 14:58:36, the same
+package versions and socket sysctls, ReCefore porcelain 0. /var/log/dpkg.log has no line after 2027-01-01
+15:00, so no package changed during the sweep.
