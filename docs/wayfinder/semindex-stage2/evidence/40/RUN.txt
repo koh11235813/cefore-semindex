@@ -123,3 +123,18 @@ only the shapes that passed, reworded main40.sh's comment on the guard (no chang
 share_watch.sh or src do), and corrected this record, so W is moved again to the commit that carries them
 and the smoke is run a third time from it before the sweep; the 1047741 smoke store is kept aside, not
 reused.
+Smoke a third time from W moved to df7d542 with git -C $W checkout -q --detach (status empty before and
+after; its diff from 1047741: RUN.txt, ana40.py, main40.sh, spec.md and test_ana40.py in evidence/40, and
+--print gives the same commands, only its closing time line differs), the 1047741 smoke store and log
+renamed to /home/lab_shared/ev40-smoke-1047741 and ev40-smoke-1047741.log: ps empty, pytest "62 passed",
+--print 480 and 4, uname -r 6.12.111+deb13-amd64. Smoke 2027-01-02 13:48:46 to 13:59:24 JST, under setsid
+nohup with sudo -n and stdin from /dev/null. 4 runs rc 0, valid with 0 flags, 157.7-158.3 s each; grep -c
+link_down 6 and 6 for the e10 runs, 0 and 0 for p00; and
+check40: 4 runs in the design, 0 problems; semindex commits: df7d542f28b7cd896c755e766d99fc643daf72e0 x4
+No process left afterwards; W still at df7d542 and clean.
+Sweep: started 2027-01-02 13:59:35 JST from W at df7d542 as step 2 says, with sudo -n; one main40 sweep
+process. Its first line:
+== commit df7d542f28b7cd896c755e766d99fc643daf72e0 src-equal-to 0dc60a403404bcce479c88f1091ccb7ad0f33036
+recefore a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c kernel 6.12.111+deb13-amd64 store /home/lab_shared/ev40-runs
+wmem_default 33554432 start 2027-01-02T13:59:35+09:00
+The first run, s40p00fnk0100 seed 321: rc 0, valid with 0 flags, 158.4 s.
