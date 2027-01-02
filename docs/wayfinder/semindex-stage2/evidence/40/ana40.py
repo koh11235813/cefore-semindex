@@ -48,6 +48,9 @@ D = 30
 # The cells spec.md runs; ana40 refuses counts that miss any of them on any seed.
 DESIGN = {(fam, arm): SEEDS for fam in CONDS for arm in ("fn", "dn")}
 SQUEEZE = ("fn", "dn")
+# 2027-01-02 fix: spec.md lists a shape on its own only with this note, since it is picked from
+# three uncorrected tests; the ANSWER line listed shapes without it.
+UNCORRECTED = "shapes listed one by one are not corrected for the three comparisons"
 
 
 def intervals(pt, b, n):
@@ -93,11 +96,13 @@ def answer(passed, rises):
             return "at 30 s the squeeze is larger under all three outage shapes than with none"
         up = [fam for fam in shapes if rises[fam]]
         where = f"only under {', '.join(up)}" if up else "under none of them"
+        # 2027-01-02 fix: "a rise ... is shown under" read as a demonstration shape by shape;
+        # the line now says only where the interval lies.
         return (
             "at 30 s fn - dn unreached is larger under all three outage shapes than with none, "
-            f"but a rise while the path was up is shown {where}, "
+            f"but the path_up part lies above 0 {where}, "
             "so the three are not called a squeeze together and no shape is called a squeeze "
-            "on its own"
+            "on its own" + (f"; {UNCORRECTED}" if up else "")
         )
     won = [(name, fam) for name, fam in VERDICTS if passed[fam]]
     if won:
@@ -108,7 +113,7 @@ def answer(passed, rises):
         return (
             f"only {', '.join(f'{name} ({fam})' for name, fam in won)} passed; the three shapes "
             "are not confirmed together and no shape is called a squeeze on its own; "
-            f"a rise while the path was up is shown under: {', '.join(rose) or 'none'}"
+            f"the path_up part lies above 0 under: {', '.join(rose) or 'none'}; {UNCORRECTED}"
         )
     return (
         "evidence/38's and 39's differences at 30 s were not confirmed on these seeds"

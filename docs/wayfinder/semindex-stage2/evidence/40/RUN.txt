@@ -22,7 +22,7 @@ spec.md keeps every seed on the kernel the sweep starts on (有効な run says w
   ps -eo pid,etime,args | grep -E '[m]ain[0-9]+\.sh|[s]emindex\.evalrun|[m]ininet:|[c]efnetd|[c]smgrd'   -> nothing
   find /home/lab_shared -maxdepth 5 -type d -regextype posix-extended \
     -regex '.*/p[0-9.]+/(32[1-9]|3[3-7][0-9]|380)'   -> nothing
-  PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -q -p no:cacheprovider $E40 $E40/../38/test_contrast38.py   -> 61 passed
+  PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -q -p no:cacheprovider $E40 $E40/../38/test_contrast38.py   -> 62 passed
   bash $E40/main40.sh --print          -> 480 evalrun commands
   bash $E40/main40.sh --print smoke    -> 4
   bash $E40/main40.sh --print 321 beside bash $E40/../39/main39.sh --print 281: the 8 p00, e10, g10 and u10
@@ -85,3 +85,25 @@ spec.md keeps every seed on the kernel the sweep starts on (有効な run says w
   first: evidence/40 has no results directory until then), write the redo notes
   ($A/redone.txt, or "no redo") under a Results heading here, and commit them. From another checkout, ana40.py on
   results/seedcounts.csv must print the same lines and write the same contrasts40.csv.
+
+Results (2027-01-02)
+
+Step 0: 2027-01-02, done before 12:34 JST, from W=/home/lab_shared/wt/semindex-ev40run, made for this at
+b80f6a8 and clean. Nothing running. No seed of 321-380 in any store (find could not read ReCefore's
+logs/seednone and logs/seed1, both git-ignored log folders). pytest "61 passed" (b80f6a8 had 61 tests).
+--print 480 commands, --print smoke 4. The 8 commands for seed 321 differ from main39.sh's for 281 only in
+the checkout, the store, the stage name and the seed. ReCefore a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c,
+porcelain 0 with untracked files.
+uname -r 6.12.111+deb13-amd64, up since 2026-10-07 14:58:36, so evidence/39's runs from 2027-01-01 and 02
+share this boot and kernel; 6.12.122 and 6.12.124 wait in /boot. rmem_default, rmem_max, wmem_default and
+wmem_max all 33554432. iproute2 6.15.0-1, mininet 2.3.0-1.1, openvswitch-switch 3.5.0-1+b1, python3
+3.13.5-1. 34 GB free. unattended-upgrades.service not-found, apt-daily-upgrade.timer enabled, no
+20auto-upgrades: packages do not upgrade by themselves, so nothing was held. apt since 2027-01-01: only the
+two runs of 2027-01-01 14:44 and 14:49 that evidence/39's Results lists.
+Smoke from b80f6a8: 2027-01-02 12:34:36 to 12:45:14 JST, with sudo -n and stdin from /dev/null. 4 runs rc 0,
+valid with 0 flags, 157.7-158.3 s each (159.5 s with the gaps, so about 21 h 16 min for 480); grep -c
+link_down 6 and 6 for the e10 runs, 0 and 0 for p00; and
+check40: 4 runs in the design, 0 problems; semindex commits: b80f6a8ef5eec77cc52c081b01fcd4264138ae37 x4
+A second review after this smoke changed ana40.py's ANSWER wording, check40.py's docstring and the tests
+(no change to main40.sh, share_watch.sh or src), so W is made again at the commit that carries them and
+the smoke is run again from it before the sweep; the b80f6a8 smoke store is kept aside, not reused.

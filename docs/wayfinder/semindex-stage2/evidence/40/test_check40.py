@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check40  # noqa: E402
 
@@ -189,12 +191,13 @@ def test_a_run_counts_only_at_the_recefore_commit_main40_refuses_to_run_without(
     )
 
 
-def test_a_run_whose_samples_show_a_share_is_reported(tmp_path):
-    """Mode none builds nothing, so a port share_watch.sh tried to build a share on marks a run
-    that is neither fn nor dn as spec.md runs them."""
+@pytest.mark.parametrize("word", ["applied", "failed"])
+def test_a_run_whose_samples_show_a_share_is_reported(tmp_path, word):
+    """Mode none builds nothing, so a port share_watch.sh tried to build a share on, whether the
+    try was applied or failed, marks a run that is neither fn nor dn as spec.md runs them."""
     smoke_store(tmp_path)
     tsv = check40.share_tsv(str(tmp_path), "e10", "dn", 71)
     with open(tsv, "a") as f:
-        f.write("101.5\tapplied\t-\ts1-eth1\n")
+        f.write(f"101.5\t{word}\t-\ts1-eth1\n")
     bad, _ = check40.problems(str(tmp_path), check40.SMOKE)
     assert bad == [f"{tsv}: share_watch.sh tried to build a share on 1 ports"]

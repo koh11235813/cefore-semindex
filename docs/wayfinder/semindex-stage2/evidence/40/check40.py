@@ -5,9 +5,10 @@
 
 Prints one line per problem, then a summary, and exits 1 if there is any problem. spec.md counts
 a run only if evalvalid passed it with no flag, it ran on ReCefore a54da93 with neither tree
-changed, and share_watch.sh sampled it with no gap over 2 s and built no share. main40.sh skips a
-DONE run when started again and leaves the first try of a redone run in its log, so the store is
-checked as a whole instead: before scoring and after every redo.
+changed, and share_watch.sh sampled it with no gap over 2 s and never tried to build a share (no
+applied or failed line). main40.sh skips a DONE run when started again and leaves the first try
+of a redone run in its log, so the store is checked as a whole instead: before scoring and after
+every redo.
 """
 
 import argparse

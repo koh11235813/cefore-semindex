@@ -115,14 +115,28 @@ def test_equal_counts_everywhere_confirm_nothing():
 
 
 SQUEEZE = "ANSWER L: at 30 s the squeeze is larger under all three outage shapes than with none"
+# spec.md's note on any shape listed on its own.
+NOTE = "; shapes listed one by one are not corrected for the three comparisons"
 
 
 def not_together(where):
-    """spec.md's sentence when L1-L3 pass but a path_up part does not rise under every shape."""
+    """spec.md's sentence when L1-L3 pass but a path_up part does not rise under every shape,
+    with the note only when some shape is listed."""
     return (
         "ANSWER L: at 30 s fn - dn unreached is larger under all three outage shapes than with "
-        f"none, but a rise while the path was up is shown {where}, so the three are not called "
-        "a squeeze together and no shape is called a squeeze on its own"
+        f"none, but the path_up part lies above 0 {where}, so the three are not called a "
+        "squeeze together and no shape is called a squeeze on its own"
+        + ("" if where == "under none of them" else NOTE)
+    )
+
+
+def some_passed(names, rose):
+    """spec.md's sentence when only some of L1-L3 pass: the passes and the path_up parts above 0
+    are listed shape by shape with the note, and no shape is called a squeeze."""
+    return (
+        f"ANSWER L: only {names} passed; the three shapes are not confirmed together and no "
+        "shape is called a squeeze on its own; the path_up part lies above 0 under: "
+        f"{rose}{NOTE}"
     )
 
 
@@ -166,22 +180,17 @@ def test_all_three_are_called_a_squeeze_only_when_every_path_up_part_rises(
         (
             {"e10": 4},
             ["does not pass", "passes", "does not pass"],
-            "ANSWER L: only L2 (e10) passed; the three shapes are not confirmed together and no "
-            "shape is called a squeeze on its own; a rise while the path was up is shown under: e10",
+            some_passed("L2 (e10)", "e10"),
         ),
         (
             {"u10": 4, "g10": 0},
             ["passes", "does not pass", "passes"],
-            "ANSWER L: only L1 (u10), L3 (g10) passed; the three shapes are not confirmed "
-            "together and no shape is called a squeeze on its own; a rise while the path was up "
-            "is shown under: u10",
+            some_passed("L1 (u10), L3 (g10)", "u10"),
         ),
         (
             {"u10": 0, "e10": 0},
             ["passes", "passes", "does not pass"],
-            "ANSWER L: only L1 (u10), L2 (e10) passed; the three shapes are not confirmed "
-            "together and no shape is called a squeeze on its own; a rise while the path was up "
-            "is shown under: none",
+            some_passed("L1 (u10), L2 (e10)", "none"),
         ),
     ],
 )
@@ -243,11 +252,7 @@ def test_an_l_gap_above_0_on_the_percentile_interval_alone_does_not_pass():
     assert plo > 0 > tlo
     lines = ana40.verdicts(cells)
     assert [word(x) for x in lines[:3]] == ["does not pass", "passes", "passes"]
-    assert lines[-1] == (
-        "ANSWER L: only L2 (e10), L3 (g10) passed; the three shapes are not confirmed "
-        "together and no shape is called a squeeze on its own; a rise while the path was up "
-        "is shown under: e10, g10"
-    )
+    assert lines[-1] == some_passed("L2 (e10), L3 (g10)", "e10, g10")
 
 
 def test_an_l_gap_above_0_on_the_t_interval_alone_does_not_pass():
@@ -268,11 +273,7 @@ def test_an_l_gap_above_0_on_the_t_interval_alone_does_not_pass():
     assert [word(x) for x in lines[:6]] == ["does not pass", "passes", "passes"] + [
         "not above 0"
     ] * 3
-    assert lines[-1] == (
-        "ANSWER L: only L2 (e10), L3 (g10) passed; the three shapes are not confirmed "
-        "together and no shape is called a squeeze on its own; a rise while the path was up "
-        "is shown under: none"
-    )
+    assert lines[-1] == some_passed("L2 (e10), L3 (g10)", "none")
 
 
 def test_a_path_up_part_above_0_on_the_percentile_interval_alone_is_not_a_rise():
@@ -343,11 +344,7 @@ def test_a_shape_that_does_not_pass_is_not_listed_with_its_path_up_rise():
     assert [word(x) for x in lines[:6]] == ["does not pass", "passes", "passes"] + [
         "above 0"
     ] * 3
-    assert lines[-1] == (
-        "ANSWER L: only L2 (e10), L3 (g10) passed; the three shapes are not confirmed "
-        "together and no shape is called a squeeze on its own; a rise while the path was up "
-        "is shown under: e10, g10"
-    )
+    assert lines[-1] == some_passed("L2 (e10), L3 (g10)", "e10, g10")
 
 
 def test_each_verdict_line_shows_its_point_then_the_percentile_then_the_t_interval():
