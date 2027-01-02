@@ -5,9 +5,9 @@
 
 Prints one line per problem, then a summary, and exits 1 if there is any problem. spec.md counts
 a run only if evalvalid passed it with no flag, it ran on ReCefore a54da93 with neither tree
-changed, and share_watch.sh sampled it with no gap over 2 s. main40.sh skips a DONE run when started
-again and leaves the first try of a redone run in its log, so the store is checked as a whole
-instead: before scoring and after every redo.
+changed, and share_watch.sh sampled it with no gap over 2 s and built no share. main40.sh skips a
+DONE run when started again and leaves the first try of a redone run in its log, so the store is
+checked as a whole instead: before scoring and after every redo.
 """
 
 import argparse
@@ -63,10 +63,17 @@ def share_problems(path):
     """What in one run's share_watch.sh samples keeps spec.md from counting it."""
     if not os.path.exists(path):
         return ["no share_watch.sh samples"]
+    bad = []
     gap = longest_gap(path)
     if gap > MAX_GAP_S:
-        return [f"stalled, longest gap {gap:.1f} s"]
-    return []
+        bad.append(f"stalled, longest gap {gap:.1f} s")
+    # Mode none writes no applied or failed line; one means share_watch.sh ran in another mode, so
+    # the run is not the fn or dn arm spec.md counts.
+    with open(path) as f:
+        built = sum(line.split("\t")[1] in ("applied", "failed") for line in f)
+    if built:
+        bad.append(f"share_watch.sh tried to build a share on {built} ports")
+    return bad
 
 
 def extras(store, design):

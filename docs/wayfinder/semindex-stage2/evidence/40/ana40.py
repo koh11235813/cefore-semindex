@@ -96,14 +96,19 @@ def answer(passed, rises):
         return (
             "at 30 s fn - dn unreached is larger under all three outage shapes than with none, "
             f"but a rise while the path was up is shown {where}, "
-            "so the three are not called a squeeze together"
+            "so the three are not called a squeeze together and no shape is called a squeeze "
+            "on its own"
         )
     won = [(name, fam) for name, fam in VERDICTS if passed[fam]]
     if won:
-        squeezed = [fam for _, fam in won if rises[fam]]
+        # 2027-01-02 fix: shapes that passed without the others were called a squeeze on
+        # uncorrected intervals, while the same evidence with all three passing was not;
+        # spec.md now only lists them.
+        rose = [fam for _, fam in won if rises[fam]]
         return (
             f"only {', '.join(f'{name} ({fam})' for name, fam in won)} passed; the three shapes "
-            f"are not confirmed together; called a squeeze: {', '.join(squeezed) or 'none'}"
+            "are not confirmed together and no shape is called a squeeze on its own; "
+            f"a rise while the path was up is shown under: {', '.join(rose) or 'none'}"
         )
     return (
         "evidence/38's and 39's differences at 30 s were not confirmed on these seeds"

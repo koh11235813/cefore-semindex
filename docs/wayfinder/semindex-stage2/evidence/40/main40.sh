@@ -22,8 +22,8 @@
 # Usage:
 #   sudo env W=<clean run checkout> [SEEDS="321 322 ..."] bash main40.sh sweep | smoke
 #   bash main40.sh --print [SEED|smoke]
-#   touch <store>/STOP stops a sweep after the run in progress; remove it to run again, and the
-#   runs already DONE are skipped.
+#   touch <store>/STOP stops a sweep after the run in progress; once it has ended, remove it to run
+#   again, and the runs already DONE are skipped.
 #   A run check40.py rejects stays DONE: move it aside as RUN.txt says before running again, or the
 #   restart skips it.
 set -u
@@ -76,11 +76,14 @@ family_flags() {
   esac
 }
 
+# 2027-01-02 fix: evalrun also runs while no network is up (generation, mn -c, copying and
+# validation), so without it a sweep started between two runs of another would pass and run the same
+# cells beside it. The dot stays escaped so a file path such as semindex/evalrun.py does not match.
 refuse_if_testbed_running() {
   local pat
-  for pat in '[m]ininet:' '[c]efnetd' '[c]smgrd'; do
+  for pat in '[m]ininet:' '[c]efnetd' '[c]smgrd' '[s]emindex\.evalrun'; do
     if pgrep -f "$pat" >/dev/null 2>&1; then
-      echo "REFUSING: a ${pat//[][]/} process is already running. Stop it before this sweep starts." >&2
+      echo "REFUSING: a ${pat//[][\\]/} process is already running. Stop it before this sweep starts." >&2
       exit 1
     fi
   done
@@ -166,7 +169,7 @@ stop_watch() {
 
 # One cell: family, arm, seed.
 run_cell() {
-  local fam="$1" arm="$2" seed="$3" stage p sync=
+  local fam="$1" arm="$2" seed="$3" stage p sync= mode=none
   stage="s40$fam${arm}k$(printf %04d "$KBIT")"
   p=p0.2; [ "$fam" = p00 ] && p=p0
   [ "$arm" = fn ] && sync="--sync-mode full"
@@ -180,7 +183,7 @@ run_cell() {
     --seeds "$seed" $sync --interval-choices "$PERIOD" --choice-jitter 0.1
     --bw-mbps "$(awk "BEGIN {print $KBIT / 1000}")")
   if [ "$PRINT" = 1 ]; then
-    echo "# share_watch.sh $tsv <pid> none $KBIT"
+    echo "# share_watch.sh $tsv <pid> $mode $KBIT"
     echo "${cmd[*]@Q}"
     return 0
   fi
@@ -196,7 +199,7 @@ run_cell() {
   fi
   make_store_dir "$S"
   make_store_dir "$S/_share"
-  bash "$SHARE_WATCH" "$tsv" "$$" none "$KBIT" &
+  bash "$SHARE_WATCH" "$tsv" "$$" "$mode" "$KBIT" &
   WATCH_PID=$!
   "${cmd[@]}"
   local rc=$?

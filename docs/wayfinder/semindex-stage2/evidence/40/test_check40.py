@@ -104,12 +104,12 @@ def test_every_rule_spec_md_counts_a_run_by_is_checked(tmp_path):
 def test_a_gap_of_exactly_2_s_is_not_a_stall(tmp_path):
     """evidence/34's rule rejects a gap over 2 s, not one of 2 s."""
     make_run(tmp_path, "p00", "fn", gap=2.0)
-    make_run(tmp_path, "p00", "dn", gap=2.5)
+    make_run(tmp_path, "p00", "dn", gap=2.1)
     make_run(tmp_path, "e10", "fn")
     make_run(tmp_path, "e10", "dn")
     bad, _ = check40.problems(str(tmp_path), check40.SMOKE)
     assert bad == [
-        f"{check40.share_tsv(str(tmp_path), 'p00', 'dn', 71)}: stalled, longest gap 2.5 s"
+        f"{check40.share_tsv(str(tmp_path), 'p00', 'dn', 71)}: stalled, longest gap 2.1 s"
     ]
 
 
@@ -174,3 +174,27 @@ def test_the_command_exits_0_on_a_clean_smoke_store(tmp_path):
     assert done.stdout == (
         "check40: 4 runs in the design, 0 problems; semindex commits: c0ffee x4\n"
     )
+
+
+def test_a_run_counts_only_at_the_recefore_commit_main40_refuses_to_run_without():
+    """check40's full hash is the one evidence/39's runs recorded, and main40.sh's short one is its prefix."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "main40.sh")) as f:
+        short = next(
+            x.split("=", 1)[1].strip() for x in f if x.startswith("RECEFORE_COMMIT=")
+        )
+    assert (short, check40.RECEFORE_COMMIT) == (
+        "a54da93",
+        "a54da931d9a5d5bd04c2a033a7e1eca05fb5b81c",
+    )
+
+
+def test_a_run_whose_samples_show_a_share_is_reported(tmp_path):
+    """Mode none builds nothing, so a port share_watch.sh tried to build a share on marks a run
+    that is neither fn nor dn as spec.md runs them."""
+    smoke_store(tmp_path)
+    tsv = check40.share_tsv(str(tmp_path), "e10", "dn", 71)
+    with open(tsv, "a") as f:
+        f.write("101.5\tapplied\t-\ts1-eth1\n")
+    bad, _ = check40.problems(str(tmp_path), check40.SMOKE)
+    assert bad == [f"{tsv}: share_watch.sh tried to build a share on 1 ports"]

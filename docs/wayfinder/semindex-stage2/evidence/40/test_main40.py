@@ -7,6 +7,7 @@ import subprocess
 import pytest
 
 MAIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "main40.sh")
+MAIN39 = os.path.join(os.path.dirname(MAIN), "..", "39", "main39.sh")
 
 
 def printed(*args):
@@ -72,7 +73,9 @@ def test_the_smoke_prints_the_4_commands_of_seed_71():
     assert {flag(c, "--store")[0] for c in cmds} == {"/home/lab_shared/ev40-smoke"}
 
 
-@pytest.mark.parametrize("seed", ["70", "81", "281", "320", "381"])
+@pytest.mark.parametrize(
+    "seed", ["70", "81", "281", "300", "310", "319", "320", "381", "390", "3210"]
+)
 def test_a_seed_outside_the_allowed_ranges_is_refused(seed):
     """Only the dev seeds 71-80 and spec.md's 321-380 may run, so a spent seed is never reused."""
     rc, cmds, err = printed(seed)
@@ -87,3 +90,27 @@ def test_a_seed_inside_the_allowed_ranges_is_printed(seed):
     """The edges of both ranges pass."""
     rc, cmds, _ = printed(seed)
     assert (rc, len(cmds)) == (0, 8)
+
+
+def test_each_cell_is_evidence_39s_command_but_for_its_stage_store_checkout_and_seed():
+    """Seed 321's 8 commands are main39.sh's for seed 281 word for word once the stage prefix,
+    the store, the checkout and the seed are put back: RUN.txt's comparison, not left to the eye."""
+    _, ours, _ = printed("321")
+    done = subprocess.run(
+        ["bash", MAIN39, "--print", "281"], capture_output=True, text=True
+    )
+    theirs = [shlex.split(x) for x in done.stdout.splitlines() if x.startswith("'env'")]
+    moved = {
+        "/home/lab_shared/ev39-runs": "/home/lab_shared/ev40-runs",
+        "PYTHONPATH=/home/lab_shared/wt/semindex-ev39run/src": (
+            "PYTHONPATH=/home/lab_shared/wt/semindex-ev40run/src"
+        ),
+        "281": "321",
+    }
+    renamed = [
+        [moved.get(w, "s40" + w[3:] if w.startswith("s39") else w) for w in cmd]
+        for cmd in theirs
+        if not flag(cmd, "--stage")[0].startswith("s39e20")
+    ]
+    assert len(ours) == 8
+    assert ours == renamed

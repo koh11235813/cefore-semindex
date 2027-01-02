@@ -16,16 +16,18 @@ Do not reboot mininet-debian until check40.py reports 0 problems after the last 
 merely until main40 prints "sweep finished". A newer kernel is installed and waits for a reboot, and
 spec.md keeps every seed on the kernel the sweep starts on (有効な run says what to do if it changes anyway).
 
-0. No other measurement on the machine (main40.sh also refuses while mininet, cefnetd or csmgrd runs), no
+0. No other measurement on the machine (main40.sh also refuses while mininet, cefnetd, csmgrd or
+   semindex.evalrun runs), no
    seed of 321-380 in any store, then a dry run and the testbed's state (no root):
   ps -eo pid,etime,args | grep -E '[m]ain[0-9]+\.sh|[s]emindex\.evalrun|[m]ininet:|[c]efnetd|[c]smgrd'   -> nothing
   find /home/lab_shared -maxdepth 5 -type d -regextype posix-extended \
     -regex '.*/p[0-9.]+/(32[1-9]|3[3-7][0-9]|380)'   -> nothing
-  PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -q -p no:cacheprovider $E40 $E40/../38/test_contrast38.py   -> 50 passed
+  PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -q -p no:cacheprovider $E40 $E40/../38/test_contrast38.py   -> 61 passed
   bash $E40/main40.sh --print          -> 480 evalrun commands
   bash $E40/main40.sh --print smoke    -> 4
   bash $E40/main40.sh --print 321 beside bash $E40/../39/main39.sh --print 281: the 8 p00, e10, g10 and u10
-  commands for fn and dn differ only in the stage name, the store, the checkout and the seed.
+  commands for fn and dn differ only in the stage name, the store, the checkout and the seed (test_main40.py
+  checks this word for word; look at the two side by side anyway).
   uname -r; uptime -s; ls /boot/vmlinuz-*   (the running kernel, the waiting one, and whether evidence/39's
   runs, from 2027-01-01 and 02, fall within this boot)
   sysctl net.core.rmem_default net.core.rmem_max net.core.wmem_default net.core.wmem_max
@@ -48,8 +50,13 @@ spec.md keeps every seed on the kernel the sweep starts on (有効な run says w
 2. Sweep (seeds 321-380, 480 runs, about 21 h, store /home/lab_shared/ev40-runs), under setsid nohup:
   sudo setsid nohup env W=$W bash $E40/main40.sh sweep >> /home/lab_shared/ev40-sweep.log 2>&1 < /dev/null &
   Seeds run in order, all of one seed's cells together. To stop after the run in progress:
-  touch /home/lab_shared/ev40-runs/STOP. To go on: remove it and start the same command again; DONE runs
-  are skipped. After a REFUSING stop, move the run it names aside first.
+  touch /home/lab_shared/ev40-runs/STOP. To go on: wait until step 0's ps line shows nothing (the sweep has
+  ended), then remove STOP and start the same command again; DONE runs are skipped. A STOP removed before
+  then only cancels the stop, and the sweep goes on by itself; starting the command then would run a second
+  sweep beside it (main40.sh refuses while an evalrun runs, but not in the moment between two runs).
+  A REFUSING stop needs no move: main40.sh refuses only before a run or when evalrun exits nonzero, which
+  leaves that run without DONE, and evalrun redoes such a run from scratch. Fix the cause, then start the
+  same command again; $A/redone.txt is for the runs check40.py names.
   Afterwards, and again after every redo:
   $PY -B $E40/check40.py /home/lab_shared/ev40-runs   -> last line "check40: 480 runs in the design, 0 problems; ..."
   A run it names is moved aside whatever its result, and its seed is run again with SEEDS="<seed>"; the runs
@@ -74,6 +81,7 @@ spec.md keeps every seed on the kernel the sweep starts on (有効な run says w
   $PY -B $E40/../38/seedcounts38.py --seeds 321-380 --store /home/lab_shared/ev40-runs \
     --records $A/p02/records.csv $A/p0/records.csv > $A/seedcounts.csv
   $PY -B $E40/ana40.py $A/seedcounts.csv --out $A 2>&1 | tee $A/ana40.out; echo "ana40 exit ${PIPESTATUS[0]}"   -> 0
-  Copy check40.out, seedcounts.csv, contrasts40.csv and ana40.out into $E40/results/, write the redo notes
+  Copy check40.out, seedcounts.csv, contrasts40.csv and ana40.out into $E40/results/ (mkdir -p $E40/results
+  first: evidence/40 has no results directory until then), write the redo notes
   ($A/redone.txt, or "no redo") under a Results heading here, and commit them. From another checkout, ana40.py on
   results/seedcounts.csv must print the same lines and write the same contrasts40.csv.

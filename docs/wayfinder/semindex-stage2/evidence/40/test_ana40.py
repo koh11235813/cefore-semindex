@@ -76,11 +76,12 @@ def test_the_t_point_is_a_student_t_quantile():
 
 
 def test_the_t_interval_is_centred_on_the_point_and_widened_for_few_seeds():
-    """The t interval is the point plus or minus t times the resample spread scaled by sqrt(n/(n-1))."""
+    """The t interval is the point plus or minus t times the resample spread scaled by
+    sqrt(n/(n-1)), centred on the point even where the resamples centre elsewhere."""
     b = np.array([0.0, 0.2] * 1000)
-    (_, _), (lo, hi) = ana40.intervals(0.1, b, 60)
+    (_, _), (lo, hi) = ana40.intervals(0.13, b, 60)
     half = 2.00100 * b.std(ddof=1) * math.sqrt(60 / 59)
-    assert (lo, hi) == pytest.approx((0.1 - half, 0.1 + half))
+    assert (lo, hi) == pytest.approx((0.13 - half, 0.13 + half))
 
 
 def test_a_lower_end_passes_only_when_both_intervals_clear_it():
@@ -121,7 +122,7 @@ def not_together(where):
     return (
         "ANSWER L: at 30 s fn - dn unreached is larger under all three outage shapes than with "
         f"none, but a rise while the path was up is shown {where}, so the three are not called "
-        "a squeeze together"
+        "a squeeze together and no shape is called a squeeze on its own"
     )
 
 
@@ -165,25 +166,27 @@ def test_all_three_are_called_a_squeeze_only_when_every_path_up_part_rises(
         (
             {"e10": 4},
             ["does not pass", "passes", "does not pass"],
-            "ANSWER L: only L2 (e10) passed; the three shapes are not confirmed together; "
-            "called a squeeze: e10",
+            "ANSWER L: only L2 (e10) passed; the three shapes are not confirmed together and no "
+            "shape is called a squeeze on its own; a rise while the path was up is shown under: e10",
         ),
         (
             {"u10": 4, "g10": 0},
             ["passes", "does not pass", "passes"],
             "ANSWER L: only L1 (u10), L3 (g10) passed; the three shapes are not confirmed "
-            "together; called a squeeze: u10",
+            "together and no shape is called a squeeze on its own; a rise while the path was up "
+            "is shown under: u10",
         ),
         (
             {"u10": 0, "e10": 0},
             ["passes", "passes", "does not pass"],
             "ANSWER L: only L1 (u10), L2 (e10) passed; the three shapes are not confirmed "
-            "together; called a squeeze: none",
+            "together and no shape is called a squeeze on its own; a rise while the path was up "
+            "is shown under: none",
         ),
     ],
 )
 def test_some_shapes_passing_are_not_written_as_all_three(rise, words, answer):
-    """Passes are named shape by shape, and only those with a path_up rise are called a squeeze."""
+    """Passes are named shape by shape; none is called a squeeze on its own, and path_up rises are only listed."""
     lines = ana40.verdicts(cells_from(rising(rise)))
     assert [word(x) for x in lines[:3]] == words
     assert lines[-1] == answer
@@ -200,7 +203,8 @@ def test_the_verdicts_are_read_at_30_s():
 
 
 def test_the_verdicts_are_read_against_no_outage_over_all_60_seeds():
-    """fn misses more under every shape on seeds 351-380 only; every shape is compared with p00."""
+    """fn misses more under every shape on seeds 351-380 only; every shape is compared with p00,
+    and the gap is averaged over all 60 seeds: 0.40 on half of them reads 0.20."""
 
     def counts_of(fam, arm, seed):
         """fn misses 8 more under u10, e10 and g10 on the last 30 seeds, 4 of them while the path was up."""
@@ -210,6 +214,10 @@ def test_the_verdicts_are_read_against_no_outage_over_all_60_seeds():
 
     lines = ana40.verdicts(cells_from(counts_of))
     assert [word(x) for x in lines[:6]] == ["passes"] * 3 + ["above 0"] * 3
+    assert lines[0] == (
+        "L1 S30(u10) - S30(p00): +0.200, percentile [+0.153, +0.253], t [+0.148, +0.252] "
+        "-> passes"
+    )
     assert lines[-1] == SQUEEZE
 
 
@@ -237,7 +245,8 @@ def test_an_l_gap_above_0_on_the_percentile_interval_alone_does_not_pass():
     assert [word(x) for x in lines[:3]] == ["does not pass", "passes", "passes"]
     assert lines[-1] == (
         "ANSWER L: only L2 (e10), L3 (g10) passed; the three shapes are not confirmed "
-        "together; called a squeeze: e10, g10"
+        "together and no shape is called a squeeze on its own; a rise while the path was up "
+        "is shown under: e10, g10"
     )
 
 
@@ -261,7 +270,8 @@ def test_an_l_gap_above_0_on_the_t_interval_alone_does_not_pass():
     ] * 3
     assert lines[-1] == (
         "ANSWER L: only L2 (e10), L3 (g10) passed; the three shapes are not confirmed "
-        "together; called a squeeze: none"
+        "together and no shape is called a squeeze on its own; a rise while the path was up "
+        "is shown under: none"
     )
 
 
@@ -314,6 +324,54 @@ def test_a_path_up_part_above_0_on_the_t_interval_alone_is_not_a_rise():
         "above 0",
     ]
     assert lines[-1] == not_together("only under e10, g10")
+
+
+def test_a_shape_that_does_not_pass_is_not_listed_with_its_path_up_rise():
+    """Under u10 fn misses 5 more while the path was up and 6 fewer with no path, so u10's
+    path_up part rises but L1 does not pass: only shapes that pass are listed with a rise."""
+
+    def counts_of(fam, arm, seed):
+        """8 misses everywhere, 2 of them while the path was up, but for fn under the shapes."""
+        if arm == "fn" and fam == "u10":
+            return counts(16, 9, 7, 0)
+        if arm == "fn" and fam in ("e10", "g10"):
+            extra = 6 + seed % 3
+            return counts(16, 8 - extra, 6, 2 + extra)
+        return counts(16, 8, 2, 6)
+
+    lines = ana40.verdicts(cells_from(counts_of))
+    assert [word(x) for x in lines[:6]] == ["does not pass", "passes", "passes"] + [
+        "above 0"
+    ] * 3
+    assert lines[-1] == (
+        "ANSWER L: only L2 (e10), L3 (g10) passed; the three shapes are not confirmed "
+        "together and no shape is called a squeeze on its own; a rise while the path was up "
+        "is shown under: e10, g10"
+    )
+
+
+def test_each_verdict_line_shows_its_point_then_the_percentile_then_the_t_interval():
+    """The printed numbers are the ones decided on, each under its own label. u10's path_up part
+    is not its unreached gap here, and its two lower ends lie on either side of 0, so a swap, a
+    wrong end or the other quantity's numbers would show."""
+
+    def counts_of(fam, arm, seed):
+        """fn misses 6-8 more under every shape, under u10 only a few of them while the path was up."""
+        if arm == "fn" and fam != "p00":
+            extra = 6 + seed % 3
+            up = SPARSE[seed] if fam == "u10" else 4
+            return counts(16, 14 - extra, 2 + up, extra - up)
+        return counts(16, 14, 2, 0)
+
+    lines = ana40.verdicts(cells_from(counts_of))
+    assert lines[0] == (
+        "L1 S30(u10) - S30(p00): +0.350, percentile [+0.340, +0.361], t [+0.339, +0.361] "
+        "-> passes"
+    )
+    assert lines[3] == (
+        "L1 path_up part, u10 - p00: +0.008, percentile [+0.002, +0.020], "
+        "t [-0.002, +0.018] -> not above 0"
+    )
 
 
 def write_seedcounts(path, counts_of, drop=()):
@@ -374,6 +432,33 @@ def test_the_command_prints_the_verdicts_and_writes_every_descriptive_row(tmp_pa
     assert ["321-380", "30", "unreached", "fn-dn", "u10-p00", "+0.3500"] == got[
         keys.index(("30", "unreached", "u10-p00")) + 1
     ][:6]
+
+
+def test_each_descriptive_row_is_read_at_its_own_deadline_quantity_and_condition():
+    """fn - dn under u10 grows only at 30 s, by 0.35 in unreached and 0.20 in path_up: every
+    row shows its own deadline, quantity and condition, the percentile interval before the t one."""
+    gap = rising({"u10": 4, "e10": 4, "g10": 4})
+    got = {(r[1], r[2], r[4]): r[5:] for r in ana40.rows(cells_from(gap, at_20=even))}
+    zero = ["+0.0000"] * 5
+    assert got[30, "unreached", "u10"] == [
+        "+0.3500",
+        "+0.3400",
+        "+0.3608",
+        "+0.3394",
+        "+0.3606",
+    ]
+    assert got[30, "ok", "u10"] == [
+        "-0.3500",
+        "-0.3608",
+        "-0.3400",
+        "-0.3606",
+        "-0.3394",
+    ]
+    assert got[30, "path_up", "u10"] == ["+0.2000"] * 5
+    assert got[30, "path_up", "u10-p00"] == ["+0.2000"] * 5
+    assert got[30, "unreached", "p00"] == zero
+    assert got[20, "unreached", "u10"] == zero
+    assert got[20, "unreached", "u10-p00"] == zero
 
 
 def test_the_command_refuses_counts_that_miss_a_seed(tmp_path):
